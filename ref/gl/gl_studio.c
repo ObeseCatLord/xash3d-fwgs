@@ -390,7 +390,7 @@ pfnGetPlayerState
 */
 static entity_state_t *R_StudioGetPlayerState( int index )
 {
-	if( !FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))
+	if( !FBitSet( RI.rvp.flags, RF_DRAW_WORLD ) && RI.currententity )
 		return &RI.currententity->curstate;
 
 	return gEngfuncs.pfnGetPlayerState( index );
@@ -3304,7 +3304,7 @@ void R_RunViewmodelEvents( void )
 	if( r_drawviewmodel->value == 0 )
 		return;
 
-	if( GL_OpenXRIsRenderingEye() && gEngfuncs.pfnGetCvarFloat( "vr_scope_engaged" ) != 0.0f )
+	if( GL_OpenXRIsRenderingEye() && gEngfuncs.pfnGetCvarFloat( "vr_scope_engaged" ) != 0.0f && !GL_OpenXRScopeLensShown( ))
 		return;
 
 	if( ENGINE_GET_PARM( PARM_THIRDPERSON ))
@@ -3349,7 +3349,11 @@ void R_DrawViewModel( void )
 	if( r_drawviewmodel->value == 0 )
 		return;
 
-	if( GL_OpenXRIsRenderingEye() && gEngfuncs.pfnGetCvarFloat( "vr_scope_engaged" ) != 0.0f )
+	if( GL_OpenXRIsRenderingEye() && gEngfuncs.pfnGetCvarFloat( "vr_scope_engaged" ) != 0.0f && !GL_OpenXRScopeLensShown( ))
+		return;
+
+	/* the scope lens shows the world in front of the gun, not the gun */
+	if( GL_OpenXRIsRenderingScope( ))
 		return;
 
 	if( ENGINE_GET_PARM( PARM_THIRDPERSON ))
