@@ -20,25 +20,51 @@ static CVAR_DEFINE_AUTO( vr_worldscale, "40", FCVAR_ARCHIVE, "game units per phy
 static CVAR_DEFINE_AUTO( vr_control_scheme, "0", FCVAR_ARCHIVE, "Lambda1VR control scheme; values >= 10 use the left weapon hand" );
 static CVAR_DEFINE_AUTO( vr_comfort_moving, "0", 0, "whether VR locomotion is active for comfort masking" );
 static CVAR_DEFINE_AUTO( vr_turn_angle, "45", FCVAR_ARCHIVE, "snap-turn angle, or smooth-turn speed basis" );
-static CVAR_DEFINE_AUTO( vr_smoothturn, "0", FCVAR_ARCHIVE, "use continuous turning instead of snap turning" );
+static CVAR_DEFINE_AUTO( vr_smoothturn, "1", FCVAR_ARCHIVE, "use continuous turning instead of snap turning" );
 static CVAR_DEFINE_AUTO( vr_walkdirection, "1", FCVAR_ARCHIVE, "movement direction: 0 off-hand, 1 head" );
+static CVAR_DEFINE_AUTO( vr_swap_jumpduck, "1", FCVAR_ARCHIVE, "1: primary button (Cross/A) jumps, secondary (Circle/B) ducks; 0: the reverse (original Lambda1VR layout)" );
+static CVAR_DEFINE_AUTO( vr_weapon_stick_threshold, "0.85", FCVAR_ARCHIVE, "stick deflection (0-1) that opens/steps the weapon menu; must also be mostly vertical" );
+static CVAR_DEFINE_AUTO( vr_ladder_aim, "0", FCVAR_ARCHIVE, "ladder climb direction: 0 look up/down (head), 1 point the off-hand controller" );
+static CVAR_DEFINE_AUTO( vr_weapon_stick_up_next, "0", FCVAR_ARCHIVE, "weapon menu stick direction: 0 up = previous weapon, down = next (Lambda1VR); 1 up = next" );
+static CVAR_DEFINE_AUTO( vr_weapon_stick_menu, "0", FCVAR_ARCHIVE, "pushing the weapon-hand stick up/down opens the HUD weapon menu; 0 = off (use the Triangle weapon grid)" );
+static CVAR_DEFINE_AUTO( vr_weapon_stick_hold, "0.15", FCVAR_ARCHIVE, "seconds the stick must be held up/down to OPEN the weapon menu (steps inside it are immediate)" );
+static CVAR_DEFINE_AUTO( vr_weapon_pointer, "1", FCVAR_ARCHIVE, "left Triangle (Y) shows the weapon grid on the off hand while held: point at a weapon with the weapon hand and release to switch; 0 = Triangle is the previous weapon" );
+static CVAR_DEFINE_AUTO( vr_laser_doubleclick, "0.35", FCVAR_ARCHIVE, "max seconds between the two off-hand stick clicks that cycle the laser sight (or scope smoothing) with vr_laser_cycle 1; one click is use" );
+static CVAR_DEFINE_AUTO( vr_laser_cycle, "2", FCVAR_ARCHIVE, "how the off-hand stick click cycles the laser sight (or scope smoothing): 2 = hold it vr_laser_holdtime, 1 = double click, 0 = never" );
+static CVAR_DEFINE_AUTO( vr_laser_holdtime, "0.6", FCVAR_ARCHIVE, "seconds the off-hand stick click is held to cycle the laser sight with vr_laser_cycle 2" );
+static CVAR_DEFINE_AUTO( vr_use_hit, "0", 0, "set to 1 by the game DLL when a use reached something; a held off-hand click that used something does not cycle the laser" );
+static CVAR_DEFINE_AUTO( vr_notify, "0", FCVAR_ARCHIVE, "show console notify lines (top left) over the VR HUD" );
 static CVAR_DEFINE_AUTO( vr_reloadtimeoutms, "200", FCVAR_ARCHIVE, "maximum squeeze tap duration used for reload" );
-static CVAR_DEFINE_AUTO( vr_enable_crouching, "0.85", FCVAR_ARCHIVE,
-	"physical crouch standing-height multiplier; active from 0 to 0.98" );
+static CVAR_DEFINE_AUTO( vr_enable_crouching, "0", FCVAR_ARCHIVE,
+	"physical crouch standing-height multiplier; active from 0 to 0.98 (0 = off; 0.85 = crouch below 85% of your height)" );
 static CVAR_DEFINE_AUTO( vr_crouch_threshold, "0.32", FCVAR_ARCHIVE,
 	"deprecated; physical crouch uses vr_enable_crouching standing-height multiplier" );
-static CVAR_DEFINE_AUTO( vr_positional_factor, "1", FCVAR_ARCHIVE, "room-scale movement multiplier" );
-static CVAR_DEFINE_AUTO( vr_quick_crouchjump, "1", FCVAR_ARCHIVE, "double-tap jump to perform a crouch jump" );
-static CVAR_DEFINE_AUTO( vr_gesture_triggered_use, "1", FCVAR_ARCHIVE, "reach away from the body to use with either hand" );
-static CVAR_DEFINE_AUTO( vr_use_gesture_boundary, "0.35", FCVAR_ARCHIVE, "horizontal use-gesture boundary in metres" );
+static CVAR_DEFINE_AUTO( vr_positional_factor, "1", FCVAR_ARCHIVE, "room-scale movement multiplier (vr_lean 0 only)" );
+static CVAR_DEFINE_AUTO( vr_lean, "1", FCVAR_ARCHIVE,
+	"1 = moving the head sideways moves the view (lean/peek), the body only moves with the stick; 0 = head motion walks the body (room-scale)" );
+static CVAR_DEFINE_AUTO( vr_lean_radius, "0.75", FCVAR_ARCHIVE, "vr_lean: metres the view may move from the body; beyond it the body point follows the head" );
+static CVAR_DEFINE_AUTO( vr_scope_mount, "", 0,
+	"scope lens on the weapon model's eyepiece: \"forward right up diameter\" in game units from the gun origin (set by the game DLL per weapon; empty = on the aim line)" );
+static CVAR_DEFINE_AUTO( vr_scope_lens, "1", FCVAR_ARCHIVE,
+	"zoomed weapons (crossbow, sniper rifle) show the zoom on a round lens in front of the gun; 0 = darkened view" );
+static CVAR_DEFINE_AUTO( vr_lean_resume_center, "1", FCVAR_ARCHIVE,
+	"vr_lean: put the body point back under the head (position only) when the game resumes from the menu or a load" );
+static CVAR_DEFINE_AUTO( vr_brightlight_scale, "1.5", FCVAR_ARCHIVE,
+	"VR: radius scale of the player's own bright light (Opposing Force night vision; stock 400 units)" );
+static CVAR_DEFINE_AUTO( vr_quick_crouchjump, "0", FCVAR_ARCHIVE, "double-tap jump to perform a crouch jump" );
+static CVAR_DEFINE_AUTO( vr_gesture_triggered_use, "0", FCVAR_ARCHIVE, "reach away from the body to use with the off hand (fires mid-reach; touch use replaced it)" );
+static CVAR_DEFINE_AUTO( vr_use_gesture_boundary, "0.25", FCVAR_ARCHIVE, "horizontal use-gesture boundary in metres" );
 static CVAR_DEFINE_AUTO( vr_controller_tracking_haptic, "1", FCVAR_ARCHIVE, "haptic feedback for tracked interaction boundaries" );
 static CVAR_DEFINE_AUTO( vr_backpack_weapon, "weapon_crowbar", FCVAR_ARCHIVE, "weapon selected by the dominant-hand backpack gesture" );
-static CVAR_DEFINE_AUTO( vr_lasersight, "0", FCVAR_ARCHIVE, "laser sight mode" );
+static CVAR_DEFINE_AUTO( vr_lasersight, "1", FCVAR_ARCHIVE, "laser sight mode" );
 static CVAR_DEFINE_AUTO( vr_mirror_weapons, "0", FCVAR_ARCHIVE, "mirror weapon viewmodels for left-handed use" );
 static CVAR_DEFINE_AUTO( vr_weapon_backface_culling, "0", FCVAR_ARCHIVE, "enable back-face culling on weapon viewmodels" );
-static CVAR_DEFINE_AUTO( vr_height_adjust, "0", FCVAR_ARCHIVE, "additional VR eye height in metres" );
+static CVAR_DEFINE_AUTO( vr_height_adjust, "0.1", FCVAR_ARCHIVE, "additional VR eye height in metres" );
 static CVAR_DEFINE_AUTO( vr_headtorch, "0", FCVAR_ARCHIVE, "attach the flashlight beam to the HMD" );
 static CVAR_DEFINE_AUTO( vr_reversetorch, "0", FCVAR_ARCHIVE, "reverse the tracked flashlight direction" );
+static CVAR_DEFINE_AUTO( vr_flashlight_head, "-1", FCVAR_ARCHIVE, "flashlight button only works with the hand next to the head (1), anywhere (0), or -1 = only in Opposing Force (night vision goggles)" );
+static CVAR_DEFINE_AUTO( vr_cinema, "1", FCVAR_ARCHIVE, "show scripted camera views (trigger_camera) on a flat screen in the room; 0 = all around you" );
+static CVAR_DEFINE_AUTO( vr_cinema_fade, "0.2", FCVAR_ARCHIVE, "seconds the cinema screen and the world take to fade in/out" );
 
 static ref_vr_frame_t vr_frame;
 static ref_vr_pose_t vr_center;
@@ -47,6 +73,9 @@ static qboolean vr_ui_trigger_blocked;
 static qboolean vr_center_valid;
 static ref_vr_pose_t vr_previous_head;
 static qboolean vr_previous_head_valid;
+static qboolean vr_game_was_paused; /* menu/console/loading last frame, see vr_lean_resume_center */
+static vr_usercmd_sidecar_t vr_last_pose; /* the gun pose the game DLL sent last (two-handed aim included) */
+static qboolean vr_last_pose_valid;
 static vec3_t vr_head_delta;
 static uint32_t vr_previous_buttons[REF_VR_MAX_HANDS];
 static qboolean vr_turn_latched;
@@ -64,9 +93,20 @@ static qboolean vr_offhand_use_active;
 static qboolean vr_jump_held;
 static qboolean vr_quick_crouch;
 static qboolean vr_physical_crouched;
+static void CL_VRBodyCenter( ref_vr_pose_t *center ); /* vr_center, lowered during a physical crouch */
+static void CL_VRGunDirectionXR( const vec3_t viewangles, vec3_t out ); /* game view direction -> OpenXR axes */
 static double vr_last_jump_press;
 static qboolean vr_selecting_weapon;
 static qboolean vr_confirm_attack_release;
+static qboolean vr_stick_selecting; /* stick opened the HUD weapon menu (schemes 0/2) */
+static qboolean vr_weapon_trigger_down;
+static qboolean vr_offhand_stick_chord; /* both sticks down during this off-hand click: menu chord */
+static double vr_offhand_stick_since; /* when the current off-hand click went down, 0 when up */
+static double vr_offhand_stick_last; /* press time of the previous plain off-hand click, 0 = none */
+static qboolean vr_offhand_stick_second; /* the current click came within vr_laser_doubleclick of the last */
+static qboolean vr_offhand_stick_held; /* the current click was held long enough and cycled the laser */
+static double vr_screen_button_since; /* single player: when Triangle (Y) went down outside the backpack with the grid opened, 0 = not held */
+static qboolean vr_weapon_pointer_open; /* the hold opened the client's pointer weapon grid */
 static int vr_weapon_scroll_count;
 static qboolean vr_scope_zoom_latched;
 static qboolean vr_menu_active;
@@ -80,8 +120,98 @@ static float vr_one_controller_stick[4][2];
 static vec3_t vr_body_view_origin;
 static float vr_body_view_yaw;
 static qboolean vr_body_view_valid;
+static struct
+{
+	qboolean camera;    /* a scripted camera has the view this frame */
+	qboolean showing;   /* the screen is up: camera scene, or fading out after one */
+	float brightness;   /* screen, 0..1 */
+	float world_black;  /* black over the world after a scene, 1..0 */
+	double last_time;
+} vr_cinema_state;
 
 static void CL_VRTransformVector( const vec3_t in, const ref_vr_pose_t *origin, vec3_t out );
+
+/* Standing eye height assumed for physical crouch: OpenXR LOCAL space has its origin at
+ * head height, not on the floor, so only the drop below the recentre height is known. */
+#define VR_ASSUMED_STANDING_HEIGHT 1.7f
+
+/* The recentre reference keeps only the head's yaw. Keeping its pitch/roll would tilt the
+ * whole world for the session whenever the head was not level at the moment of recentring. */
+static void CL_VRFlattenPose( ref_vr_pose_t *pose )
+{
+	vec3_t forward;
+	float length;
+
+	VectorSet( forward, pose->forward[0], pose->forward[1], 0.0f );
+	length = VectorNormalizeLength( forward );
+	if( length < 0.1f ) /* looking straight up or down: take the heading from the right vector */
+	{
+		VectorSet( forward, -pose->right[1], pose->right[0], 0.0f );
+		VectorNormalize( forward );
+	}
+	VectorCopy( forward, pose->forward );
+	VectorSet( pose->right, forward[1], -forward[0], 0.0f );
+	VectorSet( pose->up, 0.0f, 0.0f, 1.0f );
+}
+
+static void CL_VRRelativePose( const ref_vr_pose_t *pose, const ref_vr_pose_t *origin, ref_vr_pose_t *out );
+
+/* Debug: where a tilted horizon could come from (recentre reference, raw head, body view angles). */
+static void CL_VRPoseInfo_f( void )
+{
+	vec3_t angles;
+	ref_vr_pose_t relative;
+
+	Con_Printf( "cl.viewangles (body) %.1f %.1f %.1f\n", cl.viewangles[PITCH], cl.viewangles[YAW], cl.viewangles[ROLL] );
+	if( !vr_center_valid || !FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
+	{
+		Con_Printf( "no valid VR centre/head\n" );
+		return;
+	}
+	VectorsAngles( vr_center.forward, vr_center.right, vr_center.up, angles );
+	Con_Printf( "centre angles %.1f %.1f %.1f pos %.2f %.2f %.2f\n", angles[PITCH], angles[YAW], angles[ROLL],
+		vr_center.position[0], vr_center.position[1], vr_center.position[2] );
+	VectorsAngles( vr_frame.head.forward, vr_frame.head.right, vr_frame.head.up, angles );
+	Con_Printf( "raw head (LOCAL space) %.1f %.1f %.1f pos %.2f %.2f %.2f\n", angles[PITCH], angles[YAW], angles[ROLL],
+		vr_frame.head.position[0], vr_frame.head.position[1], vr_frame.head.position[2] );
+	CL_VRRelativePose( &vr_frame.head, &vr_center, &relative );
+	VectorsAngles( relative.forward, relative.right, relative.up, angles );
+	Con_Printf( "head rel. to centre %.1f %.1f %.1f\n", angles[PITCH], angles[YAW], angles[ROLL] );
+	if( vr_last_pose_valid )
+		Con_Printf( "sidecar gun (view angles) %.1f %.1f %.1f, offset %.1f %.1f %.1f; scope lens %d\n",
+			-vr_last_pose.weapon_angles[0] / 128.0f, vr_last_pose.weapon_angles[1] / 128.0f,
+			vr_last_pose.weapon_angles[2] / 128.0f, vr_last_pose.weapon_position[0] / 8.0f,
+			vr_last_pose.weapon_position[1] / 8.0f, vr_last_pose.weapon_position[2] / 8.0f, CL_VRScopeLensActive( ));
+	{
+		const int dominant = vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT;
+		const float *aim = vr_frame.hands[dominant].aim.forward;
+		vec3_t gun_angles, xr_dir;
+		VectorSet( gun_angles, -vr_last_pose.weapon_angles[0] / 128.0f, vr_last_pose.weapon_angles[1] / 128.0f, 0.0f );
+		CL_VRGunDirectionXR( gun_angles, xr_dir );
+		Con_Printf( "gun dir (xr) %.2f %.2f %.2f; dominant aim (xr) %.2f %.2f %.2f\n", xr_dir[0], xr_dir[1], xr_dir[2],
+			-aim[1], aim[2], -aim[0] );
+	}
+}
+
+/* Debug: pulse both controllers so haptics can be tested without game events. */
+static void CL_VRTestHaptic_f( void )
+{
+	float amplitude = Cmd_Argc() > 1 ? Q_atof( Cmd_Argv( 1 )) : 1.0f;
+	float frequency = Cmd_Argc() > 2 ? Q_atof( Cmd_Argv( 2 )) : 0.0f;
+
+	for( int hand = 0; hand < REF_VR_MAX_HANDS; ++hand )
+	{
+		/* stop first: a previous pulse would otherwise make this one a no-op */
+		CL_VRHaptic( hand, 0.0f, 0.0f, 0.0f );
+		Con_Printf( "vr_testhaptic: hand %d amplitude %.2f frequency %.0f -> %s\n", hand, amplitude, frequency,
+			CL_VRHaptic( hand, 0.5f, frequency, amplitude ) ? "accepted" : "FAILED" );
+	}
+}
+
+static void CL_VRRecenter_f( void )
+{
+	vr_center_valid = false; /* the next valid head pose becomes the new reference */
+}
 
 void CL_VRRegisterCvars( void )
 {
@@ -96,6 +226,12 @@ void CL_VRRegisterCvars( void )
 	Cvar_RegisterVariable( &vr_enable_crouching );
 	Cvar_RegisterVariable( &vr_crouch_threshold );
 	Cvar_RegisterVariable( &vr_positional_factor );
+	Cvar_RegisterVariable( &vr_lean );
+	Cvar_RegisterVariable( &vr_lean_radius );
+	Cvar_RegisterVariable( &vr_lean_resume_center );
+	Cvar_RegisterVariable( &vr_brightlight_scale );
+	Cvar_RegisterVariable( &vr_scope_lens );
+	Cvar_RegisterVariable( &vr_scope_mount );
 	Cvar_RegisterVariable( &vr_quick_crouchjump );
 	Cvar_RegisterVariable( &vr_gesture_triggered_use );
 	Cvar_RegisterVariable( &vr_use_gesture_boundary );
@@ -105,8 +241,26 @@ void CL_VRRegisterCvars( void )
 	Cvar_RegisterVariable( &vr_mirror_weapons );
 	Cvar_RegisterVariable( &vr_weapon_backface_culling );
 	Cvar_RegisterVariable( &vr_height_adjust );
+	Cvar_RegisterVariable( &vr_swap_jumpduck );
+	Cvar_RegisterVariable( &vr_ladder_aim );
+	Cvar_RegisterVariable( &vr_weapon_stick_hold );
+	Cvar_RegisterVariable( &vr_weapon_stick_menu );
+	Cvar_RegisterVariable( &vr_weapon_stick_up_next );
+	Cvar_RegisterVariable( &vr_laser_doubleclick );
+	Cvar_RegisterVariable( &vr_laser_cycle );
+	Cvar_RegisterVariable( &vr_laser_holdtime );
+	Cvar_RegisterVariable( &vr_use_hit );
+	Cvar_RegisterVariable( &vr_weapon_pointer );
+	Cvar_RegisterVariable( &vr_notify );
+	Cvar_RegisterVariable( &vr_weapon_stick_threshold );
 	Cvar_RegisterVariable( &vr_headtorch );
 	Cvar_RegisterVariable( &vr_reversetorch );
+	Cvar_RegisterVariable( &vr_flashlight_head );
+	Cvar_RegisterVariable( &vr_cinema );
+	Cvar_RegisterVariable( &vr_cinema_fade );
+	Cmd_AddCommand( "vr_poseinfo", CL_VRPoseInfo_f, "print VR head/centre/body angles (tilt debugging)" );
+	Cmd_AddCommand( "vr_testhaptic", CL_VRTestHaptic_f, "pulse both controllers for 0.5 s: vr_testhaptic [amplitude 0-1] [frequency Hz]" );
+	Cmd_AddCommand( "vr_recenter", CL_VRRecenter_f, "make the current head position and heading the VR reference" );
 }
 
 static qboolean CL_VRHandPosition( int hand, vec3_t position )
@@ -126,7 +280,22 @@ static qboolean CL_VRHandPosition( int hand, vec3_t position )
 	return false;
 }
 
-static qboolean CL_VRIsBackpack( int hand )
+/* Off-hand stick hold / double click: laser sight off -> beam -> dot, or scope smoothing while scoped */
+static void CL_VRCycleLaser( void )
+{
+	if( Cvar_VariableValue( "vr_scope_engaged" ) != 0.0f )
+		Cvar_SetValue( "vr_scope_stabilise", Cvar_VariableValue( "vr_scope_stabilise" ) == 0.0f ? 1.0f : 0.0f );
+	else
+		Cvar_SetValue( vr_lasersight.name, (int)( vr_lasersight.value + 1.0f ) % 3 );
+}
+
+/* Behind the head, within 40 cm: back of the hand at least `behind` times its sideways offset. The weapon
+ * hand's melee grab takes a wider zone (reaches the shoulder sooner); the off hand's quick save keeps the
+ * narrow one, clear of the night-vision gesture at the ear. */
+#define VR_BACKPACK_BEHIND 0.5f
+#define VR_BACKPACK_BEHIND_WEAPON 0.3f
+
+static qboolean CL_VRIsBackpack( int hand, float behind )
 {
 	vec3_t position, delta, local;
 	float horizontal;
@@ -138,7 +307,38 @@ static qboolean CL_VRIsBackpack( int hand )
 		return false;
 	CL_VRTransformVector( delta, &vr_frame.head, local );
 	horizontal = sqrt( local[0] * local[0] + local[1] * local[1] );
-	return horizontal > 0.001f && local[0] < -0.5f * horizontal;
+	return horizontal > 0.001f && local[0] < -behind * horizontal;
+}
+
+/* Hand beside the head (at the ear, as when switching on head-worn goggles): within 25 cm of the head and
+ * more to the side than in front or behind, so it never overlaps the backpack zone behind the head. */
+static qboolean CL_VRIsAtHead( int hand )
+{
+	vec3_t position, delta, local;
+
+	if( !FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ) || !CL_VRHandPosition( hand, position ))
+		return false;
+	VectorSubtract( position, vr_frame.head.position, delta );
+	if( VectorLength( delta ) > 0.25f )
+		return false;
+	CL_VRTransformVector( delta, &vr_frame.head, local );
+	return fabs( local[1] ) > fabs( local[0] );
+}
+
+/* Opposing Force has no crowbar in single player: its melee weapon is the pipe wrench. A setting still at the
+ * crowbar default grabs that instead. */
+static const char *CL_VRBackpackWeapon( void )
+{
+	if( !Q_stricmp( vr_backpack_weapon.string, "weapon_crowbar" ) && !Q_stricmp( GI->gamefolder, "gearbox" ))
+		return "weapon_pipewrench";
+	return vr_backpack_weapon.string;
+}
+
+static qboolean CL_VRFlashlightNeedsHead( void )
+{
+	if( vr_flashlight_head.value < 0.0f )
+		return !Q_stricmp( GI->gamefolder, "gearbox" );
+	return vr_flashlight_head.value != 0.0f;
 }
 
 static qboolean CL_VRHandSqueezePressed( const ref_vr_hand_t *hand )
@@ -169,7 +369,27 @@ static void CL_VRUpdatePhysicalCrouch( void )
 		return;
 	}
 	vr_physical_crouched = CL_VRPhysicalCrouchState( vr_physical_crouched, vr_enable_crouching.value,
-		vr_center.position[2], vr_frame.head.position[2] );
+		VR_ASSUMED_STANDING_HEIGHT,
+		VR_ASSUMED_STANDING_HEIGHT - ( vr_center.position[2] - vr_frame.head.position[2] ));
+}
+
+/* Lean: the head is free to move horizontally up to radius (metres) from the body point (the
+ * recentre position); further out the body point is pulled after the head by the excess only. */
+static void CL_VRLeanLeash( vec3_t center, const vec3_t head, float radius )
+{
+	float dx = head[0] - center[0], dy = head[1] - center[1];
+	float distance = sqrt( dx * dx + dy * dy );
+
+	if( radius < 0.0f ) radius = 0.0f;
+	if( distance <= radius )
+		return;
+	center[0] += dx * ( distance - radius ) / distance;
+	center[1] += dy * ( distance - radius ) / distance;
+}
+
+static qboolean CL_VRLeanActive( void )
+{
+	return vr_lean.value != 0.0f;
 }
 
 static qboolean CL_VRUseGesture( int hand )
@@ -212,6 +432,15 @@ static void CL_VRResetUIPointer( void )
 	vr_ui_cursor_valid = false;
 }
 
+/* Close the pointer weapon grid without switching (menu opened, focus lost) and forget a held Triangle. */
+static void CL_VRCancelWeaponPointer( void )
+{
+	if( vr_weapon_pointer_open )
+		Cbuf_AddText( "-vr_weaponpointer cancel\n" );
+	vr_weapon_pointer_open = false;
+	vr_screen_button_since = 0.0;
+}
+
 static void CL_VRResetInputState( qboolean release_menu )
 {
 	CL_VRResetUIPointer();
@@ -240,6 +469,13 @@ static void CL_VRResetInputState( qboolean release_menu )
 	vr_last_jump_press = 0.0;
 	vr_selecting_weapon = false;
 	vr_confirm_attack_release = false;
+	vr_stick_selecting = false;
+	CL_VRCancelWeaponPointer();
+	vr_weapon_trigger_down = false;
+	vr_offhand_stick_chord = false;
+	vr_offhand_stick_since = 0.0;
+	vr_offhand_stick_last = 0.0;
+	vr_offhand_stick_second = false;
 	vr_weapon_scroll_count = 0;
 	vr_scope_zoom_latched = false;
 	vr_menu_active = false;
@@ -278,7 +514,7 @@ static void CL_VROneControllerInput( int dominant, int offhand, uint32_t old_dom
 		if( squeeze )
 		{
 			vr_squeeze_time = 0.0;
-			if( !CL_VRIsBackpack( dominant )) vr_squeeze_time = host.realtime;
+			if( !CL_VRIsBackpack( dominant, VR_BACKPACK_BEHIND_WEAPON )) vr_squeeze_time = host.realtime;
 		}
 		else
 		{
@@ -342,9 +578,119 @@ static void CL_VRRelativePose( const ref_vr_pose_t *pose, const ref_vr_pose_t *o
 	CL_VRTransformVector( pose->up, origin, out->up );
 }
 
+static void CL_VRCinemaReset( void )
+{
+	memset( &vr_cinema_state, 0, sizeof( vr_cinema_state ));
+}
+
+/* Cinema mode: while a scripted camera (trigger_camera, svc_setview) has the view, the engine renders it once onto
+ * a flat screen in the room and leaves the world black around it. The engine only learns of the camera when the
+ * view switches, so the world cuts to black at once and the screen fades in; when the camera ends the screen fades
+ * out on its last image, then the world fades in from black. */
+static void CL_VRCinemaUpdate( void )
+{
+	const double now = host.realtime;
+	const float fade = vr_cinema_fade.value;
+	/* the game's forward places the screen and the menu panel in the renderer (GL_OpenXRPanelAnchor) */
+	vec3_t room_forward = { 0.0f, 0.0f, 0.0f };
+	float step;
+
+	if( vr_center_valid )
+		VectorCopy( vr_center.forward, room_forward );
+
+	step = (float)bound( 0.0, now - vr_cinema_state.last_time, 0.1 );
+	step = fade > 0.01f ? step / fade : 1.0f;
+	vr_cinema_state.last_time = now;
+
+	/* level changes (c5a1, of7a0 end on a camera) must not leave the screen up */
+	if( !vr_cinema.value || cls.state != ca_active || !vr_center_valid || !ref.dllFuncs.R_VRSetCinema )
+	{
+		CL_VRCinemaReset();
+		vr_cinema_state.last_time = now;
+		if( ref.dllFuncs.R_VRSetCinema )
+			ref.dllFuncs.R_VRSetCinema( false, 0.0f, room_forward );
+		return;
+	}
+
+	/* same test as the client's V_CalcRefdef: a view entity that is not a player is a camera */
+	vr_cinema_state.camera = !cls.spectator && cl.viewentity > cl.maxclients;
+	if( vr_cinema_state.camera )
+	{
+		if( !vr_cinema_state.showing )
+		{
+			vr_cinema_state.showing = true;
+			vr_cinema_state.brightness = 0.0f;
+		}
+		vr_cinema_state.brightness = Q_min( 1.0f, vr_cinema_state.brightness + step );
+		vr_cinema_state.world_black = 1.0f;
+	}
+	else if( vr_cinema_state.showing )
+	{
+		vr_cinema_state.brightness -= step;
+		if( vr_cinema_state.brightness <= 0.0f )
+		{
+			vr_cinema_state.brightness = 0.0f;
+			vr_cinema_state.showing = false;
+		}
+		vr_cinema_state.world_black = 1.0f;
+	}
+	else vr_cinema_state.world_black = Q_max( 0.0f, vr_cinema_state.world_black - step );
+
+	ref.dllFuncs.R_VRSetCinema( vr_cinema_state.showing, vr_cinema_state.brightness, room_forward );
+}
+
+qboolean CL_VRCinemaShowing( void )
+{
+	return vr_cinema_state.showing;
+}
+
+qboolean CL_VRCinemaCamera( void )
+{
+	return vr_cinema_state.showing && vr_cinema_state.camera;
+}
+
+qboolean CL_VRBeginCinema( int *width, int *height )
+{
+	return CL_VRShouldRender() && ref.dllFuncs.R_VRBeginCinema && ref.dllFuncs.R_VRBeginCinema( width, height );
+}
+
+void CL_VRSetScope( qboolean show, int hand )
+{
+	if( vr_frame_begun && ref.dllFuncs.R_VRSetScope )
+		ref.dllFuncs.R_VRSetScope( show, hand );
+}
+
+qboolean CL_VRBeginScope( int *width, int *height )
+{
+	return CL_VRShouldRender() && ref.dllFuncs.R_VRBeginScope && ref.dllFuncs.R_VRBeginScope( width, height );
+}
+
+void CL_VREndScope( void )
+{
+	if( ref.dllFuncs.R_VREndScope )
+		ref.dllFuncs.R_VREndScope( refState.width, refState.height );
+}
+
+void CL_VREndCinema( void )
+{
+	if( ref.dllFuncs.R_VREndCinema )
+		ref.dllFuncs.R_VREndCinema( refState.width, refState.height );
+}
+
+/* After a camera scene: the world fades in from black (between CL_VRBeginEye and CL_VREndEye). */
+void CL_VRDrawCinemaWorldFade( void )
+{
+	byte rgba[4] = { 0, 0, 0, 0 };
+
+	if( vr_cinema_state.world_black <= 0.0f || !ref.dllFuncs.R_VRDrawEyeFade )
+		return;
+	rgba[3] = (byte)( 255.0f * Q_min( 1.0f, vr_cinema_state.world_black ) + 0.5f );
+	ref.dllFuncs.R_VRDrawEyeFade( rgba, false );
+}
+
 void CL_VRFrameBegin( void )
 {
-	qboolean old_menu, menu;
+	qboolean old_menu, menu, paused;
 	uint32_t old_offhand_buttons, old_dominant_buttons;
 	int dominant, offhand, variant;
 
@@ -359,9 +705,19 @@ void CL_VRFrameBegin( void )
 	if( !ref.initialized || !ref.dllFuncs.R_VRFrameBegin )
 	{
 		CL_VRResetInputState( true );
+		CL_VRCinemaReset();
 		return;
 	}
 
+	{
+		/* menu/console open: tell the renderer to keep the UI panel fixed in the room. Also while
+		 * a map loads/connects: the menu closes on "New game" and the panel (menu image / loading
+		 * plaque) used to snap to the head until the level was running. */
+		convar_t *ui_world = Cvar_FindVar( "vr_ui_world" );
+		const qboolean want = CL_VRUIActive() || cls.state != ca_active || cls.disable_screen != 0.0f;
+		if( ui_world && ( ui_world->value != 0.0f ) != want )
+			Cvar_DirectSet( ui_world, want ? "1" : "0" );
+	}
 	vr_frame_begun = ref.dllFuncs.R_VRFrameBegin( &vr_frame );
 	if( !vr_frame_begun || !FBitSet( vr_frame.flags, REF_VR_FRAME_SESSION_ACTIVE ))
 	{
@@ -369,38 +725,82 @@ void CL_VRFrameBegin( void )
 		vr_previous_head_valid = false;
 		VectorClear( vr_head_delta );
 		CL_VRResetInputState( true );
+		CL_VRCinemaReset();
 		return;
+	}
+
+	/* VR session is running from here on (CL_VRIsActive() is false before R_VRFrameBegin) */
+	{
+		/* SDL also sees the Sense controllers as a gamepad: its look/move axes and button binds
+		 * would act on top of the VR controls (right stick up/down pitched the body). */
+		convar_t *joy = Cvar_FindVar( "joy_enable" );
+		if( joy && joy->value != 0.0f )
+		{
+			Cvar_DirectSet( joy, "0" );
+			Con_Printf( "VR: SDL gamepad input disabled (joy_enable 0); the VR controllers are read via OpenXR\n" );
+		}
+	}
+	{
+		/* the desktop window rarely has focus in VR; muting on focus loss silenced the game */
+		convar_t *mute = Cvar_FindVar( "snd_mute_losefocus" );
+		if( mute && mute->value != 0.0f )
+		{
+			Cvar_DirectSet( mute, "0" );
+			Con_Printf( "VR: snd_mute_losefocus 0 (sound keeps playing when the desktop window loses focus)\n" );
+		}
 	}
 
 	if( FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ) &&
 		( !vr_center_valid || FBitSet( vr_frame.flags, REF_VR_FRAME_REFERENCE_CHANGED )))
 	{
 		vr_center = vr_frame.head;
+		CL_VRFlattenPose( &vr_center );
 		vr_center_valid = true;
 		vr_previous_head_valid = false;
 		VectorClear( vr_head_delta );
 	}
 
+	paused = CL_VRUIActive() || cls.state != ca_active || cls.disable_screen != 0.0f;
 	if( FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
 	{
 		if( vr_previous_head_valid )
 		{
 			VectorSubtract( vr_frame.head.position, vr_previous_head.position, vr_head_delta );
-			/* Prediction consumes horizontal room-scale motion this frame. Keep the
-			 * rendered offset for vertical crouching, but follow horizontal motion. */
-			vr_center.position[0] += vr_head_delta[0];
-			vr_center.position[1] += vr_head_delta[1];
+			if( CL_VRLeanActive( ))
+			{
+				/* the view shows the head's offset from the body (lean/peek); hands are measured
+				 * from the same point, so they stay on the real hands */
+				CL_VRLeanLeash( vr_center.position, vr_frame.head.position, vr_lean_radius.value );
+				/* The leash leaves the body point up to the radius away from the head after a walk
+				 * around the room (to the desk and back), and every reach is then that much short or
+				 * long. Resuming play re-centres it; the heading stays, so the world does not turn. */
+				if( vr_game_was_paused && !paused && vr_lean_resume_center.value != 0.0f )
+				{
+					vr_center.position[0] = vr_frame.head.position[0];
+					vr_center.position[1] = vr_frame.head.position[1];
+				}
+			}
+			else
+			{
+				/* Prediction consumes horizontal room-scale motion this frame. Keep the
+				 * rendered offset for vertical crouching, but follow horizontal motion. */
+				vr_center.position[0] += vr_head_delta[0];
+				vr_center.position[1] += vr_head_delta[1];
+			}
 		}
 		else VectorClear( vr_head_delta );
 		vr_previous_head = vr_frame.head;
 		vr_previous_head_valid = true;
+		vr_game_was_paused = paused;
 	}
+	CL_VRCinemaUpdate();
 
 	dominant = vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT;
 	offhand = dominant == REF_VR_HAND_LEFT ? REF_VR_HAND_RIGHT : REF_VR_HAND_LEFT;
 	/* Lambda1VR keeps the legacy viewmodel/game-DLL handedness cvar in lockstep
 	 * with its control scheme. Preserve that contract for aware clients. */
-	Cvar_SetValue( "hand", dominant == REF_VR_HAND_LEFT ? 1.0f : 0.0f );
+	if( Cvar_FindVar( "hand" )) /* not every game has it (Counter-Strike) */
+		Cvar_SetValue( "hand", dominant == REF_VR_HAND_LEFT ? 1.0f : 0.0f );
 	if( !FBitSet( vr_frame.flags, REF_VR_FRAME_FOCUSED ) ||
 		!FBitSet( vr_frame.flags, REF_VR_FRAME_ACTIONS_VALID ))
 	{
@@ -435,10 +835,20 @@ void CL_VRFrameBegin( void )
 	menu = (( vr_frame.hands[0].buttons | vr_frame.hands[1].buttons ) & REF_VR_BUTTON_MENU ) != 0 ||
 		( FBitSet( vr_frame.hands[0].buttons, REF_VR_BUTTON_STICK ) &&
 		FBitSet( vr_frame.hands[1].buttons, REF_VR_BUTTON_STICK ));
+	/* the menu chord is two stick clicks: mark it here, before the UI early return below, so the
+	 * off-hand release afterwards is not taken as an L3 laser toggle (the menu opens/closes a
+	 * frame later, and the stick-up frames were never seen by the chord check further down) */
+	if( FBitSet( vr_frame.hands[0].buttons, REF_VR_BUTTON_STICK ) &&
+		FBitSet( vr_frame.hands[1].buttons, REF_VR_BUTTON_STICK ))
+		vr_offhand_stick_chord = true;
 	if( menu != old_menu ) Key_Event( K_ESCAPE, menu );
 	vr_menu_active = menu;
+	CL_VRSetScope( CL_VRScopeLensActive(), vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT );
+	if( Cvar_VariableValue( "vr_scope_magnifier" ) == 0.0f )
+		Cvar_SetValue( "vr_scope_magnifier", 1.0f );
 	if( CL_VRUIActive() )
 	{
+		CL_VRCancelWeaponPointer();
 		for( int i = 0; i < REF_VR_MAX_HANDS; ++i )
 			vr_previous_buttons[i] = vr_frame.hands[i].buttons;
 		return;
@@ -463,19 +873,47 @@ void CL_VRFrameBegin( void )
 			vr_previous_buttons[i] = vr_frame.hands[i].buttons;
 		return;
 	}
-	/* Lambda1VR assigns the off-hand stick click to the laser sight while
-	 * unscoped, and to scope smoothing while scoped. Do not also toggle it
-	 * when both stick clicks are being used as the desktop menu fallback. */
-	if( !( old_offhand_buttons & REF_VR_BUTTON_STICK ) &&
-		FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ) &&
-		!FBitSet( vr_frame.hands[dominant].buttons, REF_VR_BUTTON_STICK ))
+	/* The off-hand stick click is use from the off hand (like R3 for the dominant hand, see the
+	 * +use2 block below); holding it (vr_laser_cycle 2, the default: a double click was too easy to
+	 * hit by accident, running pushes the move stick in) or a double click (1) cycles the laser sight
+	 * while unscoped, or scope smoothing while scoped (Lambda1VR used a single click for that). The
+	 * double click is decided on the second release; both are skipped if the dominant stick went
+	 * down during the click(s): the two sticks of the menu chord never go down in the same frame. */
+	if( FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ))
 	{
-		if( Cvar_VariableValue( "vr_scope_engaged" ) != 0.0f )
-			Cvar_SetValue( "vr_scope_stabilise",
-				Cvar_VariableValue( "vr_scope_stabilise" ) == 0.0f ? 1.0f : 0.0f );
-		else
-			Cvar_SetValue( vr_lasersight.name, (int)( vr_lasersight.value + 1.0f ) % 3 );
+		if( FBitSet( vr_frame.hands[dominant].buttons, REF_VR_BUTTON_STICK ))
+			vr_offhand_stick_chord = true;
+		if( vr_offhand_stick_since == 0.0 )
+		{
+			vr_offhand_stick_since = host.realtime;
+			Cvar_DirectSet( &vr_use_hit, "0" );
+			vr_offhand_stick_second = vr_offhand_stick_last != 0.0 &&
+				host.realtime - vr_offhand_stick_last <= vr_laser_doubleclick.value;
+		}
+		else if( (int)vr_laser_cycle.value == 2 && !vr_offhand_stick_held && !vr_offhand_stick_chord &&
+			vr_use_hit.value == 0.0f && host.realtime - vr_offhand_stick_since >= vr_laser_holdtime.value )
+		{
+			vr_offhand_stick_held = true;
+			CL_VRCycleLaser( );
+			CL_VRHaptic( offhand, 0.06f, 0.0f, 0.6f );
+		}
 	}
+	else if( vr_offhand_stick_since != 0.0 )
+	{
+		if( vr_offhand_stick_chord || (int)vr_laser_cycle.value != 1 )
+			vr_offhand_stick_last = 0.0;
+		else if( vr_offhand_stick_second )
+		{
+			vr_offhand_stick_last = 0.0;
+			CL_VRCycleLaser( );
+		}
+		else vr_offhand_stick_last = vr_offhand_stick_since;
+		vr_offhand_stick_chord = false;
+		vr_offhand_stick_since = 0.0;
+		vr_offhand_stick_second = false;
+		vr_offhand_stick_held = false;
+	}
+	else vr_offhand_stick_chord = false; /* chord pressed and released while the menu was up */
 	if( vr_confirm_attack_release )
 	{
 		Cbuf_AddText( "-attack\n" );
@@ -504,8 +942,9 @@ void CL_VRFrameBegin( void )
 	else if( variant != 1 ) vr_selecting_weapon = false;
 
 	{
-		qboolean weapon_backpack = CL_VRIsBackpack( dominant );
-		qboolean offhand_backpack = CL_VRIsBackpack( offhand );
+		/* variant 2 has the flashlight on the weapon hand: keep its zone narrow too */
+		qboolean weapon_backpack = CL_VRIsBackpack( dominant, variant == 2 ? VR_BACKPACK_BEHIND : VR_BACKPACK_BEHIND_WEAPON );
+		qboolean offhand_backpack = CL_VRIsBackpack( offhand, VR_BACKPACK_BEHIND );
 
 		if( vr_controller_tracking_haptic.value && weapon_backpack && !vr_weapon_in_backpack && !vr_backpack_weapon_active )
 			CL_VRHaptic( dominant, 0.04f, 0.0f, 0.5f );
@@ -525,7 +964,7 @@ void CL_VRFrameBegin( void )
 	}
 	else if( vr_weapon_in_backpack && CL_VRHandSqueezePressed( &vr_frame.hands[dominant] ))
 	{
-		CL_VRCommand( vr_backpack_weapon.string );
+		CL_VRCommand( CL_VRBackpackWeapon( ));
 		CL_VRHaptic( dominant, 0.08f, 0.0f, 0.8f );
 		vr_backpack_weapon_active = true;
 		vr_squeeze_time = 0.0;
@@ -536,7 +975,9 @@ void CL_VRFrameBegin( void )
 			vr_squeeze_time = host.realtime;
 		else if( !CL_VRHandSqueezePressed( &vr_frame.hands[dominant] ) && vr_squeeze_time != 0.0 )
 		{
-			if(( host.realtime - vr_squeeze_time ) * 1000.0 <= vr_reloadtimeoutms.value )
+			/* a short grip on a ladder rung is climbing (client DLL sets vr_climbing bit 1), not reload */
+			if(( host.realtime - vr_squeeze_time ) * 1000.0 <= vr_reloadtimeoutms.value &&
+				!( (int)Cvar_VariableValue( "vr_climbing" ) & 1 ))
 			{
 				vr_reload_pulse = true;
 				CL_VRHaptic( dominant, 0.04f, 0.0f, 0.5f );
@@ -549,10 +990,19 @@ void CL_VRFrameBegin( void )
 	{
 		if( !( old_offhand_buttons & REF_VR_BUTTON_PRIMARY ) &&
 			( vr_frame.hands[offhand].buttons & REF_VR_BUTTON_PRIMARY ))
+		{
+			/* feedback: the gesture is done blind behind the shoulder */
 			Cbuf_AddText( "savequick\n" );
+			CL_VRHaptic( offhand, 0.0f, 0.0f, 0.0f );
+			CL_VRHaptic( offhand, 0.25f, 0.0f, 0.9f );
+		}
 		if( !( old_offhand_buttons & REF_VR_BUTTON_SECONDARY ) &&
 			( vr_frame.hands[offhand].buttons & REF_VR_BUTTON_SECONDARY ))
+		{
 			Cbuf_AddText( "loadquick\n" );
+			CL_VRHaptic( offhand, 0.0f, 0.0f, 0.0f );
+			CL_VRHaptic( offhand, 0.25f, 0.0f, 0.9f );
+		}
 	}
 	else
 	{
@@ -560,7 +1010,15 @@ void CL_VRFrameBegin( void )
 		uint32_t old_flashlight = flashlight_hand == dominant ? old_dominant_buttons : old_offhand_buttons;
 		if(( old_flashlight & REF_VR_BUTTON_PRIMARY ) &&
 			!( vr_frame.hands[flashlight_hand].buttons & REF_VR_BUTTON_PRIMARY ))
-			Cbuf_AddText( "impulse 100\n" );
+		{
+			if( !CL_VRFlashlightNeedsHead( ))
+				Cbuf_AddText( "impulse 100\n" );
+			else if( CL_VRIsAtHead( flashlight_hand ))
+			{
+				Cbuf_AddText( "impulse 100\n" );
+				CL_VRHaptic( flashlight_hand, 0.06f, 0.0f, 0.6f );
+			}
+		}
 
 		if( variant == 0 || variant == 2 )
 		{
@@ -569,18 +1027,46 @@ void CL_VRFrameBegin( void )
 			if( !( old_screen & REF_VR_BUTTON_SECONDARY ) &&
 				( vr_frame.hands[screen_hand].buttons & REF_VR_BUTTON_SECONDARY ))
 			{
-				vr_scoreboard_active = !vr_scoreboard_active;
+				/* multiplayer: scoreboard (Lambda1VR); single player has none, so the button
+				 * (left Triangle / Y) opens the pointer weapon grid while held (release handled
+				 * below), or without the grid switches to the previous weapon */
 				if( cl.maxclients > 1 )
+				{
+					vr_scoreboard_active = !vr_scoreboard_active;
 					Cbuf_AddText( vr_scoreboard_active ? "+showscores\n" : "-showscores\n" );
+				}
+				else if( vr_weapon_pointer.value != 0.0f && Cmd_Exists( "+vr_weaponpointer" ))
+				{
+					Cbuf_AddText( "+vr_weaponpointer\n" );
+					vr_weapon_pointer_open = true;
+					vr_screen_button_since = host.realtime;
+				}
+				else Cbuf_AddText( "lastinv\n" );
 			}
+		}
+	}
+
+	/* Triangle release closes the grid (switching to the weapon pointed at). Tracked outside the
+	 * branch above so moving the hand behind the shoulder while holding still sees the release. */
+	if( vr_screen_button_since != 0.0 )
+	{
+		int screen_hand = variant == 2 ? dominant : offhand;
+
+		if( !FBitSet( vr_frame.hands[screen_hand].buttons, REF_VR_BUTTON_SECONDARY ))
+		{
+			if( vr_weapon_pointer_open )
+				Cbuf_AddText( "-vr_weaponpointer\n" );
+			vr_weapon_pointer_open = false;
+			vr_screen_button_since = 0.0;
 		}
 	}
 
 	{
 		int jump_hand = variant == 2 ? offhand : dominant;
 		uint32_t old_jump = jump_hand == dominant ? old_dominant_buttons : old_offhand_buttons;
-		qboolean jump = FBitSet( vr_frame.hands[jump_hand].buttons, REF_VR_BUTTON_SECONDARY );
-		qboolean old_jump_pressed = FBitSet( old_jump, REF_VR_BUTTON_SECONDARY );
+		uint32_t jump_button = vr_swap_jumpduck.value ? REF_VR_BUTTON_PRIMARY : REF_VR_BUTTON_SECONDARY;
+		qboolean jump = FBitSet( vr_frame.hands[jump_hand].buttons, jump_button );
+		qboolean old_jump_pressed = FBitSet( old_jump, jump_button );
 
 		if( jump && !old_jump_pressed )
 		{
@@ -597,7 +1083,9 @@ void CL_VRFrameBegin( void )
 	}
 
 	{
-		qboolean use = CL_VRUseGesture( offhand ) &&
+		qboolean click = FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ) &&
+			!vr_offhand_stick_chord;
+		qboolean use = ( click || CL_VRUseGesture( offhand )) &&
 			Cvar_VariableValue( "vr_weapon_stabilised" ) == 0.0f && Cmd_Exists( "+use2" );
 		if( use != vr_offhand_use_active )
 			Cbuf_AddText( use ? "+use2\n" : "-use2\n" );
@@ -631,26 +1119,64 @@ void CL_VRFrameBegin( void )
 		}
 		else vr_scope_zoom_latched = false;
 	}
+	else if( vr_weapon_stick_menu.value == 0.0f )
+		vr_stick_selecting = false; /* stick menu off: up/down does nothing */
 	else
 	{
 		int selector = variant == 2 ? offhand : dominant;
-		float threshold = variant == 2 ? 0.75f : 0.65f;
+		/* Deadzone: a deliberate, mostly vertical push opens the weapon menu; diagonal
+		 * pushes while turning or a stick resting near the threshold do not. The latch
+		 * only releases once the stick is back near the centre (hysteresis). */
+		float threshold = vr_weapon_stick_threshold.value;
 		float xaxis = vr_frame.hands[selector].stick[0];
 		float yaxis = vr_frame.hands[selector].stick[1];
-		qboolean choose = fabs( yaxis ) > threshold ||
-			( vr_turn_angle.value == 0.0f && fabs( xaxis ) > threshold );
+		qboolean choose = ( fabs( yaxis ) > threshold && fabs( yaxis ) > 2.0f * fabs( xaxis )) ||
+			( vr_turn_angle.value == 0.0f && fabs( xaxis ) > threshold && fabs( xaxis ) > 2.0f * fabs( yaxis ));
+		qboolean centred = fabs( xaxis ) < 0.3f && fabs( yaxis ) < 0.3f;
+		static double choose_since, last_step;
+
+		/* Opening the menu needs the push held for vr_weapon_stick_hold seconds, so brushing the
+		 * stick while turning/moving does not open it; once open, each push steps immediately. */
+		if( !choose ) choose_since = 0.0;
+		else if( choose_since == 0.0 ) choose_since = host.realtime;
+		if( vr_stick_selecting && host.realtime - last_step > 4.0 )
+			vr_stick_selecting = false;	/* menu may have closed some other way: require the hold again */
+		if( choose && !vr_stick_selecting && !vr_weapon_latched &&
+			host.realtime - choose_since < vr_weapon_stick_hold.value )
+			choose = false;
 
 		if( choose )
 		{
 			if( !vr_weapon_latched )
 			{
-				if( fabs( yaxis ) > threshold )
-					Cbuf_AddText( yaxis > 0.0f ? "invprev\n" : "invnext\n" );
-				else Cbuf_AddText( xaxis > 0.0f ? "invprevslot\n" : "invnextslot\n" );
+				/* stick up = previous weapon, down = next, like Lambda1VR; vr_weapon_stick_up_next reverses it */
+				const qboolean next = ( yaxis > 0.0f ) == ( vr_weapon_stick_up_next.value != 0.0f );
+				const char *select = fabs( yaxis ) > threshold ? ( next ? "invnext\n" : "invprev\n" ) :
+					( xaxis > 0.0f ? "invprevslot\n" : "invnextslot\n" );
+				Cbuf_AddText( select );
 				vr_weapon_latched = true;
+				vr_stick_selecting = true;
+				last_step = host.realtime;
 			}
 		}
-		else vr_weapon_latched = false;
+		else if( centred ) vr_weapon_latched = false;
+	}
+
+	/* The HUD weapon menu confirms on the client's +attack key state
+	 * (CL_ButtonBits), which the trigger never touches: it only sets IN_ATTACK in
+	 * the usercmd. Confirm like scheme 1 does, and keep the trigger from also
+	 * firing until it is released. */
+	{
+		qboolean trigger_down = vr_frame.hands[dominant].trigger >= 0.55f;
+
+		if( variant != 1 && vr_stick_selecting && trigger_down && !vr_weapon_trigger_down )
+		{
+			Cbuf_AddText( "+attack\n" );
+			vr_confirm_attack_release = true;
+			vr_stick_selecting = false;
+			vr_ui_trigger_blocked = true;
+		}
+		vr_weapon_trigger_down = trigger_down;
 	}
 
 	for( int i = 0; i < REF_VR_MAX_HANDS; ++i )
@@ -681,25 +1207,104 @@ qboolean CL_VREndEye( int eye )
 	return ref.dllFuncs.R_VREndEye && ref.dllFuncs.R_VREndEye( eye, refState.width, refState.height );
 }
 
+/* The near plane (4 units) reaches ~10 units out at its corners with the PS VR2's wide outer
+ * field of view, plus the eye's half IPD; nearer to a wall than this the view shows through it.
+ * The body's eye always has this much room (the player hull is 16 units wide each way). */
+#define VR_HEAD_WALL_MARGIN 12.0f
+
+static qboolean CL_VRHeadSegmentClear( const vec3_t from, const vec3_t to )
+{
+	vec3_t a, b;
+	pmtrace_t trace;
+
+	VectorCopy( from, a );
+	VectorCopy( to, b );
+	trace = CL_TraceLine( a, b, PM_STUDIO_IGNORE );
+	return trace.fraction >= 1.0f && !trace.startsolid && !trace.allsolid;
+}
+
+/* push a point out of walls so it keeps the margin horizontally in 8 directions; true when it has */
+static qboolean CL_VRHeadPushOut( vec3_t point, qboolean move )
+{
+	qboolean clear = true;
+	int i;
+
+	for( i = 0; i < 8; i++ )
+	{
+		float s, c;
+		vec3_t end;
+		pmtrace_t trace;
+
+		SinCos( i * ( M_PI_F / 4.0f ), &s, &c );
+		VectorSet( end, point[0] + c * VR_HEAD_WALL_MARGIN, point[1] + s * VR_HEAD_WALL_MARGIN, point[2] );
+		trace = CL_TraceLine( point, end, PM_STUDIO_IGNORE );
+		if( trace.fraction >= 1.0f && !trace.startsolid )
+			continue;
+		clear = false;
+		if( move && !trace.startsolid )
+		{
+			float back = VR_HEAD_WALL_MARGIN * ( 1.0f - trace.fraction );
+			point[0] -= c * back;
+			point[1] -= s * back;
+		}
+	}
+	return clear;
+}
+
 static void CL_VRClampHeadOffset( const vec3_t start, const vec3_t desired, vec3_t clamped )
 {
 	pmtrace_t trace;
-	vec3_t trace_start, trace_end;
+	vec3_t trace_start, trace_end, candidate, delta;
+	float length, keep, lo, hi;
+	int i;
 
 	VectorCopy( desired, clamped );
 	if( cls.spectator || !clgame.pmove )
 		return;
 
+	/* Match Lambda1VR's wall pushback: clip room-scale XY at the first obstruction while
+	 * preserving the physically requested head Z, stopping the margin short of it (never
+	 * behind the start). */
 	VectorCopy( start, trace_start );
 	VectorCopy( desired, trace_end );
 	trace = CL_TraceLine( trace_start, trace_end, PM_STUDIO_IGNORE );
+	VectorCopy( desired, candidate );
 	if( trace.fraction < 1.0f )
 	{
-		/* Match Lambda1VR's wall pushback: clip room-scale XY at the first
-		 * obstruction while preserving the physically requested head Z. */
-		clamped[0] = trace.endpos[0];
-		clamped[1] = trace.endpos[1];
+		VectorSubtract( trace.endpos, start, delta );
+		length = VectorLength( delta );
+		keep = length > VR_HEAD_WALL_MARGIN ? ( length - VR_HEAD_WALL_MARGIN ) / length : 0.0f;
+		candidate[0] = start[0] + delta[0] * keep;
+		candidate[1] = start[1] + delta[1] * keep;
 	}
+
+	/* The lean direction alone misses walls at a slant to it or just past its end: keep the
+	 * margin all round (slides along the wall), then make sure the result is still reachable. */
+	for( i = 0; i < 2; i++ )
+		CL_VRHeadPushOut( candidate, true );
+	if( CL_VRHeadPushOut( candidate, false ) && CL_VRHeadSegmentClear( start, candidate ))
+	{
+		clamped[0] = candidate[0];
+		clamped[1] = candidate[1];
+		return;
+	}
+
+	/* corners/narrow gaps: the furthest point towards the candidate that has the room */
+	VectorSubtract( candidate, start, delta );
+	lo = 0.0f; hi = 1.0f;
+	for( i = 0; i < 6; i++ )
+	{
+		float mid = ( lo + hi ) * 0.5f;
+		vec3_t probe;
+
+		VectorMA( start, mid, delta, probe );
+		probe[2] = desired[2];
+		if( CL_VRHeadPushOut( probe, false ) && CL_VRHeadSegmentClear( start, probe ))
+			lo = mid;
+		else hi = mid;
+	}
+	clamped[0] = start[0] + delta[0] * lo;
+	clamped[1] = start[1] + delta[1] * lo;
 }
 
 void CL_VRApplyHeadPose( ref_viewpass_t *rvp )
@@ -715,11 +1320,20 @@ void CL_VRApplyHeadPose( ref_viewpass_t *rvp )
 		return;
 	}
 
-	CL_VRRelativePose( &vr_frame.head, &vr_center, &relative );
+	{
+		ref_vr_pose_t body_center;
+		CL_VRBodyCenter( &body_center );
+		CL_VRRelativePose( &vr_frame.head, &body_center, &relative );
+	}
 	VectorCopy( rvp->vieworigin, vr_body_view_origin );
 	vr_body_view_yaw = rvp->viewangles[YAW];
 	vr_body_view_valid = true;
-	AngleVectors( rvp->viewangles, body_forward, body_right, body_up );
+	{
+		/* the body carries the head pitch for gameplay (swimming, ladders); the view gets
+		 * pitch/roll from the head pose below, so compose with the body yaw only */
+		vec3_t body_angles = { 0.0f, vr_body_view_yaw, 0.0f };
+		AngleVectors( body_angles, body_forward, body_right, body_up );
+	}
 	VectorMA( rvp->vieworigin, vr_height_adjust.value * vr_worldscale.value, body_up, rvp->vieworigin );
 	VectorCopy( rvp->vieworigin, head_start );
 	VectorMA( head_start, relative.position[0] * vr_worldscale.value, body_forward, desired_origin );
@@ -780,12 +1394,34 @@ static void CL_VROneControllerMoveAxis( const ref_vr_hand_t *weapon, float *x, f
 	*y = filtered * average_y;
 }
 
+/* Heading (degrees, relative to the recentre reference) the stick moves along: the off-hand
+ * controller or the head (vr_walkdirection). Shared by movement and the ladder direction so both
+ * use one frame. */
+static float CL_VRMoveHeading( const ref_vr_hand_t *move, int variant )
+{
+	ref_vr_pose_t relative;
+	vec3_t angles;
+
+	if( variant == 3 )
+		return 0.0f;
+	if( vr_walkdirection.value < 0.5f && FBitSet( move->flags, REF_VR_HAND_AIM_VALID ))
+		CL_VRRelativePose( &move->aim, &vr_center, &relative );
+	else if( FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
+		CL_VRRelativePose( &vr_frame.head, &vr_center, &relative );
+	else return 0.0f;
+	VectorsAngles( relative.forward, relative.right, relative.up, angles );
+	return angles[YAW];
+}
+
 void CL_VRAppendMove( float frametime, usercmd_t *cmd, qboolean active )
 {
 	int dominant, offhand, variant;
+	uint32_t duck_button;
 	ref_vr_hand_t *weapon, *move, *turn;
 	float x, y, heading, sine, cosine;
 	float forward_speed, side_speed;
+	float key_forward, key_side;
+	float stick_x, stick_y;
 	vec3_t head_delta;
 	ref_vr_pose_t relative_aim, relative_head;
 	vec3_t aim_angles, head_angles;
@@ -821,25 +1457,37 @@ void CL_VRAppendMove( float frametime, usercmd_t *cmd, qboolean active )
 		x = y = 0.0f;
 	Cvar_SetValue( vr_comfort_moving.name, fabs( x ) + fabs( y ) > 0.01f ||
 		( variant != 3 && vr_smoothturn.value && fabs( turn->stick[0] ) > 0.6f ) ? 1.0f : 0.0f );
-	heading = 0.0f;
-	if( variant != 3 && vr_walkdirection.value < 0.5f && FBitSet( move->flags, REF_VR_HAND_AIM_VALID ) &&
-		FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
+	/* cmd->viewangles carries only the body yaw (stick turning); the head yaw is applied
+	 * to the view alone. Rotate the stick into the head's (or off-hand's) heading. */
+	/* off-hand trigger = walk, like Shift on a keyboard: HL scales keyboard movement by
+	 * cl_movespeedkey in the client, which the VR stick bypasses (the IN_RUN bit set below does
+	 * nothing in movement code) */
+	stick_x = x;	/* movement buttons use the unscaled stick (ladders must work while walking) */
+	stick_y = y;
+	if( variant != 3 && move->trigger >= 0.55f )
 	{
-		CL_VRRelativePose( &move->aim, &vr_center, &relative_aim );
-		CL_VRRelativePose( &vr_frame.head, &vr_center, &relative_head );
-		VectorsAngles( relative_aim.forward, relative_aim.right, relative_aim.up, aim_angles );
-		VectorsAngles( relative_head.forward, relative_head.right, relative_head.up, head_angles );
-		heading = DEG2RAD( aim_angles[YAW] - head_angles[YAW] );
+		float walk = Cvar_VariableValue( "cl_movespeedkey" );
+		if( walk <= 0.0f || walk > 1.0f ) walk = 0.3f;
+		x *= walk;
+		y *= walk;
 	}
+	heading = DEG2RAD( CL_VRMoveHeading( move, variant ));
 	SinCos( heading, &sine, &cosine );
 	forward_speed = Cvar_VariableValue( "cl_forwardspeed" );
 	side_speed = Cvar_VariableValue( "cl_sidespeed" );
 	if( forward_speed <= 0.0f ) forward_speed = 400.0f;
 	if( side_speed <= 0.0f ) side_speed = 400.0f;
+	/* Movement buttons come from deliberate input only: keyboard (already in cmd) and the raw,
+	 * unrotated stick. They are all-or-nothing and ladders climb/strafe at full speed on them, so
+	 * deriving them from the head-rotated or room-scale totals pressed a strafe button whenever the
+	 * head was turned from the body (left while climbing, right while descending) or the player
+	 * swayed. The ladder direction uses the same heading as the stick (sidecar ladder yaw). */
+	key_forward = cmd->forwardmove;
+	key_side = cmd->sidemove;
 	cmd->sidemove += ( x * cosine - y * sine ) * side_speed;
 	cmd->forwardmove += ( y * cosine + x * sine ) * forward_speed;
 
-	if( frametime > 0.0f )
+	if( frametime > 0.0f && !CL_VRLeanActive( ))
 	{
 		CL_VRTransformVector( vr_head_delta, &vr_center, head_delta );
 		cmd->forwardmove += bound( -forward_speed, head_delta[0] * vr_worldscale.value * vr_positional_factor.value / frametime, forward_speed );
@@ -861,10 +1509,10 @@ void CL_VRAppendMove( float frametime, usercmd_t *cmd, qboolean active )
 		}
 	}
 	ClearBits( cmd->buttons, IN_FORWARD | IN_BACK | IN_MOVERIGHT | IN_MOVELEFT );
-	if( cmd->forwardmove > 1.0f ) SetBits( cmd->buttons, IN_FORWARD );
-	else if( cmd->forwardmove < -1.0f ) SetBits( cmd->buttons, IN_BACK );
-	if( cmd->sidemove > 1.0f ) SetBits( cmd->buttons, IN_MOVERIGHT );
-	else if( cmd->sidemove < -1.0f ) SetBits( cmd->buttons, IN_MOVELEFT );
+	if( key_forward > 1.0f || stick_y > 0.3f ) SetBits( cmd->buttons, IN_FORWARD );
+	else if( key_forward < -1.0f || stick_y < -0.3f ) SetBits( cmd->buttons, IN_BACK );
+	if( key_side > 1.0f || stick_x > 0.3f ) SetBits( cmd->buttons, IN_MOVERIGHT );
+	else if( key_side < -1.0f || stick_x < -0.3f ) SetBits( cmd->buttons, IN_MOVELEFT );
 
 	if( variant == 3 )
 	{
@@ -884,8 +1532,9 @@ void CL_VRAppendMove( float frametime, usercmd_t *cmd, qboolean active )
 	}
 	if( CL_VRUseGesture( dominant ) && Cvar_VariableValue( "vr_weapon_stabilised" ) == 0.0f )
 		SetBits( cmd->buttons, IN_USE );
-	if(( variant == 3 ? vr_one_controller_duck_toggled : variant == 2 ? FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_PRIMARY ) :
-		FBitSet( weapon->buttons, REF_VR_BUTTON_PRIMARY )) || vr_quick_crouch )
+	duck_button = vr_swap_jumpduck.value ? REF_VR_BUTTON_SECONDARY : REF_VR_BUTTON_PRIMARY;
+	if(( variant == 3 ? vr_one_controller_duck_toggled : variant == 2 ? FBitSet( vr_frame.hands[offhand].buttons, duck_button ) :
+		FBitSet( weapon->buttons, duck_button )) || vr_quick_crouch )
 		SetBits( cmd->buttons, IN_DUCK );
 	if( variant == 3 && vr_one_controller_jump_time != 0.0 )
 	{
@@ -951,6 +1600,17 @@ void CL_VRAppendMove( float frametime, usercmd_t *cmd, qboolean active )
 		else if( fabs( x ) < 0.2f ) vr_turn_latched = false;
 	}
 
+	/* Body pitch = the headset's pitch, set every frame: HL swims and (with vr_ladder_aim 0) climbs
+	 * along the view pitch, and nothing else (mouse, SDL gamepad) can accumulate pitch any more.
+	 * The rendered view ignores body pitch (CL_VRApplyHeadPose), so it is not applied twice. */
+	cmd->viewangles[PITCH] = 0.0f;
+	if( FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
+	{
+		CL_VRRelativePose( &vr_frame.head, &vr_center, &relative_head );
+		VectorsAngles( relative_head.forward, relative_head.right, relative_head.up, head_angles );
+		cmd->viewangles[PITCH] = bound( -89.0f, head_angles[PITCH], 89.0f );
+	}
+	cmd->viewangles[ROLL] = 0.0f;
 	COM_NormalizeAngles( cmd->viewangles );
 	VectorCopy( cmd->viewangles, cl.viewangles );
 }
@@ -973,11 +1633,25 @@ void CL_VRBuildUsercmdSidecar( const usercmd_t *cmd, vr_usercmd_sidecar_t *sampl
 	support = dominant == REF_VR_HAND_LEFT ? REF_VR_HAND_RIGHT : REF_VR_HAND_LEFT;
 	offhand = &vr_frame.hands[support];
 	if( Cvar_VariableValue( "vr_controller_ladders" ) != 0.0f &&
-		FBitSet( offhand->flags, REF_VR_HAND_AIM_VALID ))
+		( vr_ladder_aim.value < 0.5f ? FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ) :
+		FBitSet( offhand->flags, REF_VR_HAND_AIM_VALID )))
 	{
-		CL_VRRelativePose( &offhand->aim, &vr_center, &relativeOffhand );
-		VectorsAngles( relativeOffhand.forward, relativeOffhand.right, relativeOffhand.up, offhandAngles );
-		offhandAngles[YAW] += cmd->viewangles[YAW];
+		if( vr_ladder_aim.value < 0.5f )
+			offhandAngles[PITCH] = cmd->viewangles[PITCH]; /* look up/down to climb (= head pitch) */
+		else
+		{
+			CL_VRRelativePose( &offhand->aim, &vr_center, &relativeOffhand );
+			VectorsAngles( relativeOffhand.forward, relativeOffhand.right, relativeOffhand.up, offhandAngles );
+		}
+		{
+			/* yaw in the same frame as the movement buttons (see CL_VRAppendMove); the
+			 * off-hand only contributes the climb pitch */
+			int variant = (int)vr_control_scheme.value % 10;
+			const ref_vr_hand_t *move;
+			if( variant < 0 || variant > 3 ) variant = 0;
+			move = &vr_frame.hands[variant == 2 || variant == 3 ? dominant : support];
+			offhandAngles[YAW] = CL_VRMoveHeading( move, variant ) + cmd->viewangles[YAW];
+		}
 		COM_NormalizeAngles( offhandAngles );
 		if( offhandAngles[PITCH] == offhandAngles[PITCH] && offhandAngles[YAW] == offhandAngles[YAW] )
 		{
@@ -989,6 +1663,152 @@ void CL_VRBuildUsercmdSidecar( const usercmd_t *cmd, vr_usercmd_sidecar_t *sampl
 	}
 
 	CL_VRGameBuildUsercmdSidecar( cmd, sample );
+	vr_last_pose_valid = sample->version == VR_USERCMD_SIDECAR_VERSION && FBitSet( sample->flags, VR_USERCMD_SIDECAR_POSE_VALID );
+	if( vr_last_pose_valid )
+		vr_last_pose = *sample;
+}
+
+/* Zoomed weapons: the zoomed view on a round lens in front of the gun, in
+ * place of Lambda1VR's darkened eyes with a square hole and no zoom. */
+qboolean CL_VRScopeLensActive( void )
+{
+	return vr_scope_lens.value != 0.0f && vr_last_pose_valid && Cvar_VariableValue( "vr_scope_engaged" ) != 0.0f;
+}
+
+/* The scope lens follows the gun: its view looks from the eye along the gun as the game DLL aims it (the
+ * two-handed line included), and the lens is placed on that line from the eye, facing it, upright - so its
+ * centre covers the aim point (the laser dot), the picture lines up with the world around it, and tilting
+ * the gun moves the lens and its view together. The distance is that of the lens spot on the gun hand
+ * (vr_scope_offset); FOV = the lens's angular size x scr_fov / default_fov, a real zoom. (A picture of the
+ * gun-axis view hung on the hand did not line up with the dot; a magnifier did, but ignored the gun's
+ * tilt.) The renderer places the lens from vr_scope_dir. */
+/* A game-world view direction back into tracking space (inverse of the torch's body -> world), in OpenXR
+ * axes (right, up, back) for the renderer */
+static void CL_VRGunDirectionXR( const vec3_t viewangles, vec3_t out )
+{
+	ref_vr_pose_t body_center;
+	vec3_t gun, track;
+	float sine, cosine, lx, ly;
+	int i;
+
+	CL_VRBodyCenter( &body_center );
+	SinCos( DEG2RAD( vr_body_view_yaw ), &sine, &cosine );
+	AngleVectors( viewangles, gun, NULL, NULL );
+	lx = gun[0] * cosine + gun[1] * sine;
+	ly = -gun[0] * sine + gun[1] * cosine;
+	for( i = 0; i < 3; i++ )
+		track[i] = body_center.forward[i] * lx - body_center.right[i] * ly + body_center.up[i] * gun[2];
+	VectorSet( out, -track[1], track[2], -track[0] );
+}
+
+void CL_VRScopeView( ref_viewpass_t *rvp )
+{
+	const int dominant = vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT;
+	const ref_vr_hand_t *hand = &vr_frame.hands[dominant];
+	ref_vr_pose_t lens, body_center, rel_lens, rel_head;
+	vec3_t offset = { 0.0f, 0.06f, -0.08f }, local, dir, gun_offset, gun_angles;
+	float sine, cosine, dist, size, lens_fov, default_fov;
+	int i;
+
+	if( !FBitSet( hand->flags, REF_VR_HAND_AIM_VALID ) || !FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ))
+		return;
+	if( sscanf( Cvar_VariableString( "vr_scope_offset" ), "%f %f %f", &offset[0], &offset[1], &offset[2] ) != 3 )
+		VectorSet( offset, 0.0f, 0.06f, -0.08f );
+	/* the offset is in the controller's OpenXR axes: x right, y up, z back */
+	lens = hand->aim;
+	for( i = 0; i < 3; i++ )
+		lens.position[i] += hand->aim.right[i] * offset[0] + hand->aim.up[i] * offset[1] - hand->aim.forward[i] * offset[2];
+	CL_VRBodyCenter( &body_center );
+	CL_VRRelativePose( &lens, &body_center, &rel_lens );
+	CL_VRRelativePose( &vr_frame.head, &body_center, &rel_head );
+	VectorSubtract( rel_lens.position, rel_head.position, local );
+	SinCos( DEG2RAD( vr_body_view_yaw ), &sine, &cosine );
+	dir[0] = local[0] * cosine - local[1] * sine;
+	dir[1] = local[0] * sine + local[1] * cosine;
+	dir[2] = local[2];
+	dist = VectorLength( dir );
+	if( dist < 0.02f )
+		return;
+	/* The gun as drawn this frame: the client places the view model right before rendering, every frame.
+	 * (The sidecar pose only updates with each movement command, at the command rate: the lens stepped
+	 * behind the gun, a stutter while its picture stayed smooth.) Model angles: pitch up = positive. */
+	{
+		const cl_entity_t *gun = &clgame.viewent;
+		qboolean drawn = gun->model != NULL && !VectorIsNull( gun->origin );
+
+		if( !drawn && !vr_last_pose_valid )
+			return;
+		if( drawn )
+		{
+			VectorSubtract( gun->origin, vr_body_view_origin, gun_offset );
+			VectorSet( gun_angles, -gun->angles[PITCH], gun->angles[YAW], gun->angles[ROLL] );
+		}
+		else
+		{
+			for( i = 0; i < 3; i++ )
+				gun_offset[i] = vr_last_pose.weapon_position[i] * ( 1.0f / 8.0f );
+			VectorSet( gun_angles, -vr_last_pose.weapon_angles[0] * ( 1.0f / 128.0f ),
+				vr_last_pose.weapon_angles[1] * ( 1.0f / 128.0f ), vr_last_pose.weapon_angles[2] * ( 1.0f / 128.0f ));
+		}
+	}
+	rvp->viewangles[PITCH] = gun_angles[PITCH];
+	rvp->viewangles[YAW] = gun_angles[YAW];
+	rvp->viewangles[ROLL] = 0.0f;
+	default_fov = Cvar_VariableValue( "default_fov" );
+	if( default_fov < 10.0f )
+		default_fov = 90.0f;
+	{
+		vec3_t xr_dir;
+		char value[96];
+
+		CL_VRGunDirectionXR( rvp->viewangles, xr_dir );
+		Q_snprintf( value, sizeof( value ), "%f %f %f %f", xr_dir[0], xr_dir[1], xr_dir[2], dist );
+		Cvar_Set( "vr_scope_dir", value );
+	}
+
+	/* On the weapon model's own scope: the eyepiece spot (vr_scope_mount) on the gun the game DLL draws,
+	 * back into tracking space; the lens is the eyepiece's size and moves with the gun. */
+	{
+		float mount[4];
+		char value[128];
+
+		if( vr_scope_mount.string[0] && sscanf( vr_scope_mount.string, "%f %f %f %f",
+			&mount[0], &mount[1], &mount[2], &mount[3] ) == 4 && mount[3] > 0.0f && vr_worldscale.value > 0.0f )
+		{
+			vec3_t f, r, u, rel, track, head_delta;
+			float lx, ly;
+
+			AngleVectors( gun_angles, f, r, u );
+			for( i = 0; i < 3; i++ )
+				rel[i] = gun_offset[i] + f[i] * mount[0] + r[i] * mount[1] + u[i] * mount[2];
+			/* relative to the body eye, world axes, game units -> tracking metres (inverse of the hands' path) */
+			lx = ( rel[0] * cosine + rel[1] * sine ) / vr_worldscale.value;
+			ly = ( -rel[0] * sine + rel[1] * cosine ) / vr_worldscale.value;
+			for( i = 0; i < 3; i++ )
+				track[i] = body_center.position[i] + body_center.forward[i] * lx - body_center.right[i] * ly +
+					body_center.up[i] * ( rel[2] / vr_worldscale.value );
+			/* the game camera sits vr_height_adjust above the head, so the drawn gun appears that much lower
+			 * than the real hand: put the lens where the gun is seen (it hung 5-10 cm above the scope) */
+			track[2] -= vr_height_adjust.value;
+			VectorSubtract( track, vr_frame.head.position, head_delta );
+			dist = VectorLength( head_delta );
+			size = mount[3] / vr_worldscale.value;
+			if( dist > 0.02f )
+			{
+				Q_snprintf( value, sizeof( value ), "%f %f %f %f", -track[1], track[2], -track[0], size );
+				Cvar_Set( "vr_scope_pos", value );
+				lens_fov = RAD2DEG( 2.0f * atan( size * 0.5f / dist ));
+				rvp->fov_x = rvp->fov_y = bound( 0.5f, lens_fov * bound( 1.0f, cl.local.scr_fov, default_fov ) / default_fov, 150.0f );
+				return;
+			}
+		}
+		if( Cvar_VariableString( "vr_scope_pos" )[0] )
+			Cvar_Set( "vr_scope_pos", "" );
+	}
+
+	size = bound( 0.01f, Cvar_VariableValue( "vr_scope_size" ), 0.5f );
+	lens_fov = RAD2DEG( 2.0f * atan( size * 0.5f / dist ));
+	rvp->fov_x = rvp->fov_y = bound( 0.5f, lens_fov * bound( 1.0f, cl.local.scr_fov, default_fov ) / default_fov, 150.0f );
 }
 
 qboolean CL_VRHaptic( int hand, float duration, float frequency, float amplitude )
@@ -1002,9 +1822,52 @@ const ref_vr_frame_t *CL_VRGetFrame( void )
 	return &vr_frame;
 }
 
+float CL_VRBrightlightScale( void )
+{
+	return CL_VRIsActive( ) ? bound( 0.25f, vr_brightlight_scale.value, 4.0f ) : 1.0f;
+}
+
 qboolean CL_VRIsActive( void )
 {
 	return vr_frame_begun && FBitSet( vr_frame.flags, REF_VR_FRAME_SESSION_ACTIVE );
+}
+
+/* Physical crouch presses duck, and the duck lowers the game's eye while the view and the hands also
+ * follow the real head down: the two added up to lying on the floor. While the crouch is physical the
+ * reference point is lowered by the duck's drop, so the camera and hands follow the head only. The drop
+ * is measured as eye height above the feet (64 standing, 30 ducked): view_ofs alone (28 -> 12) missed
+ * the 18 units the origin moves down when the duck completes, a visible snap. */
+#define VR_STANDING_VIEWHEIGHT 28.0f /* VEC_VIEW / DEFAULT_VIEWHEIGHT */
+static qboolean vr_crouch_lift_active; /* a physical crouch, until the game has stood the player up again */
+static double vr_crouch_lift_end;      /* when the physical crouch ended (lift kept for the unduck) */
+static void CL_VRBodyCenter( ref_vr_pose_t *center )
+{
+	const int hull = cl.local.usehull == 1 ? 1 : 0;
+	const float standing = VR_STANDING_VIEWHEIGHT - host.player_mins[0][2];
+	const float eye = cl.viewheight[2] - host.player_mins[hull][2];
+
+	*center = vr_center;
+	/* Standing up, the crouch ends at once but the game unducks a frame or more later (the cleared duck
+	 * button goes through prediction first); dropping the lift right away dipped the view by the whole
+	 * duck for those frames. Keep it until the eye is back at standing height - at most 0.25 s, for when
+	 * the game cannot stand up (a vent: the view must not rise into the ceiling) or the duck button holds. */
+	if( vr_physical_crouched )
+	{
+		vr_crouch_lift_active = true;
+		vr_crouch_lift_end = 0.0;
+	}
+	else if( vr_crouch_lift_active )
+	{
+		if( vr_crouch_lift_end == 0.0 )
+			vr_crouch_lift_end = host.realtime;
+		if( eye >= standing - 0.5f || host.realtime - vr_crouch_lift_end > 0.25 )
+			vr_crouch_lift_active = false;
+	}
+	if( vr_crouch_lift_active && vr_worldscale.value > 0.0f )
+	{
+		float lift = bound( 0.0f, standing - eye, standing );
+		center->position[2] -= lift / vr_worldscale.value;
+	}
 }
 
 qboolean CL_VRGetRecenter( ref_vr_pose_t *center )
@@ -1012,7 +1875,7 @@ qboolean CL_VRGetRecenter( ref_vr_pose_t *center )
 	if( !center || !vr_center_valid )
 		return false;
 
-	*center = vr_center;
+	CL_VRBodyCenter( center );
 	return true;
 }
 
@@ -1046,12 +1909,35 @@ qboolean CL_VRGetFlashlightPose( vec3_t origin, vec3_t forward )
 		pose = &vr_frame.hands[offhand].aim;
 	}
 
-	CL_VRRelativePose( pose, &vr_center, &relative );
+	{
+		ref_vr_pose_t body_center;
+		CL_VRBodyCenter( &body_center );
+		CL_VRRelativePose( pose, &body_center, &relative );
+	}
 	SinCos( DEG2RAD( vr_body_view_yaw ), &sine, &cosine );
 	local_origin[0] = relative.position[0] * cosine - relative.position[1] * sine;
 	local_origin[1] = relative.position[0] * sine + relative.position[1] * cosine;
 	local_origin[2] = relative.position[2];
 	VectorMA( vr_body_view_origin, vr_worldscale.value, local_origin, origin );
+
+	// Two-handed aim: the off hand holding the torch is steadying the gun, so its own aim ray points
+	// up and to the side of the target. Light along the gun instead (the client's stabilised aim is
+	// the line from the gun hand to the support hand).
+	if( vr_headtorch.value == 0.0f && Cvar_VariableValue( "vr_weapon_stabilised" ) != 0.0f )
+	{
+		int dominant = vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT;
+		ref_vr_pose_t gun;
+		vec3_t line;
+
+		if( FBitSet( vr_frame.hands[dominant].flags, REF_VR_HAND_AIM_VALID ))
+		{
+			CL_VRRelativePose( &vr_frame.hands[dominant].aim, &vr_center, &gun );
+			VectorSubtract( relative.position, gun.position, line );
+			if( VectorLength( line ) > 0.05f )
+				VectorCopy( line, relative.forward );
+		}
+	}
+
 	forward[0] = relative.forward[0] * cosine - relative.forward[1] * sine;
 	forward[1] = relative.forward[0] * sine + relative.forward[1] * cosine;
 	forward[2] = relative.forward[2];
@@ -1104,5 +1990,56 @@ void Test_RunVRInputPolicy( void )
 	vr_center_valid = false;
 	CL_VRUpdatePhysicalCrouch();
 	TASSERT( !vr_physical_crouched );
+
+	{
+		/* Recentre keeps only the yaw: head facing +y (left), pitched 30 degrees down. */
+		ref_vr_pose_t pose;
+		const float c = cos( DEG2RAD( 30.0f )), s = sin( DEG2RAD( 30.0f ));
+		VectorSet( pose.forward, 0.0f, c, -s );
+		VectorSet( pose.right, 1.0f, 0.0f, 0.0f );
+		VectorSet( pose.up, 0.0f, s, c );
+		CL_VRFlattenPose( &pose );
+		TASSERT( fabs( pose.forward[0] ) < 0.0001f && fabs( pose.forward[1] - 1.0f ) < 0.0001f && pose.forward[2] == 0.0f );
+		TASSERT( fabs( pose.right[0] - 1.0f ) < 0.0001f && fabs( pose.right[1] ) < 0.0001f && pose.right[2] == 0.0f );
+		TASSERT( pose.up[0] == 0.0f && pose.up[1] == 0.0f && pose.up[2] == 1.0f );
+
+		/* Looking straight down: the heading comes from the right vector. */
+		VectorSet( pose.forward, 0.0f, 0.0f, -1.0f );
+		VectorSet( pose.right, 0.0f, -1.0f, 0.0f );
+		VectorSet( pose.up, 1.0f, 0.0f, 0.0f );
+		CL_VRFlattenPose( &pose );
+		TASSERT( fabs( pose.forward[0] - 1.0f ) < 0.0001f && fabs( pose.forward[1] ) < 0.0001f );
+
+		/* Lean leash: free inside the radius, the body point follows by the excess only. */
+		{
+			vec3_t center = { 1.0f, 2.0f, 1.5f }, head = { 1.3f, 2.0f, 1.2f };
+			CL_VRLeanLeash( center, head, 0.5f );
+			TASSERT( center[0] == 1.0f && center[1] == 2.0f && center[2] == 1.5f );
+			VectorSet( head, 1.0f, 2.8f, 1.2f );
+			CL_VRLeanLeash( center, head, 0.5f );
+			TASSERT( fabs( center[0] - 1.0f ) < 0.0001f && fabs( center[1] - 2.3f ) < 0.0001f && center[2] == 1.5f );
+			VectorSet( head, 4.0f, 6.0f, 1.2f );
+			CL_VRLeanLeash( center, head, 0.0f );
+			TASSERT( fabs( center[0] - 4.0f ) < 0.0001f && fabs( center[1] - 6.0f ) < 0.0001f );
+		}
+
+		/* Physical crouch: relative to the recentre height, not LOCAL space's zero. */
+		float saved_crouching = vr_enable_crouching.value;
+		vr_enable_crouching.value = 0.85f; /* crouching on (the default is off); not registered in the test host */
+		vr_center_valid = true;
+		vr_physical_crouched = false;
+		vr_center.position[2] = 0.0f;
+		vr_frame.flags = REF_VR_FRAME_HEAD_VALID;
+		vr_frame.head.position[2] = -0.05f; /* small head bob: stays standing */
+		CL_VRUpdatePhysicalCrouch();
+		TASSERT( !vr_physical_crouched );
+		vr_frame.head.position[2] = -0.40f; /* real crouch */
+		CL_VRUpdatePhysicalCrouch();
+		TASSERT( vr_physical_crouched );
+		vr_enable_crouching.value = saved_crouching;
+		vr_center_valid = false;
+		vr_physical_crouched = false;
+		memset( &vr_frame, 0, sizeof( vr_frame ));
+	}
 }
 #endif
