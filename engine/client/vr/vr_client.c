@@ -637,14 +637,18 @@ void CL_VRFrameBegin( void )
 		float threshold = variant == 2 ? 0.75f : 0.65f;
 		float xaxis = vr_frame.hands[selector].stick[0];
 		float yaxis = vr_frame.hands[selector].stick[1];
-		qboolean choose = fabs( yaxis ) > threshold ||
-			( vr_turn_angle.value == 0.0f && fabs( xaxis ) > threshold );
+		qboolean shares_turn = vr_turn_angle.value != 0.0f;
+		/* A hard turn can include enough vertical drift to scroll weapons. */
+		qboolean vertical = shares_turn ?
+			fabs( yaxis ) >= 0.75f && fabs( yaxis ) > fabs( xaxis ) * 1.5f :
+			fabs( yaxis ) > threshold;
+		qboolean horizontal = !shares_turn && fabs( xaxis ) > threshold;
 
-		if( choose )
+		if( vertical || horizontal )
 		{
 			if( !vr_weapon_latched )
 			{
-				if( fabs( yaxis ) > threshold )
+				if( vertical )
 					Cbuf_AddText( yaxis > 0.0f ? "invprev\n" : "invnext\n" );
 				else Cbuf_AddText( xaxis > 0.0f ? "invprevslot\n" : "invnextslot\n" );
 				vr_weapon_latched = true;

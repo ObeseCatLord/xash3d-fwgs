@@ -882,7 +882,6 @@ static qboolean GL_OpenXRInitialize( void )
 
 	for( int i = 0; i < REF_VR_MAX_EYES; ++i )
 	{
-		xr.views[i].type = XR_TYPE_VIEW;
 		if( !GL_OpenXRCreateEye( &xr.eyes[i], &view_configs[i], selected_format ))
 			goto cleanup;
 	}
@@ -1015,6 +1014,7 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 	XrFrameBeginInfo begin_info = { XR_TYPE_FRAME_BEGIN_INFO };
 	XrViewLocateInfo locate_info = { XR_TYPE_VIEW_LOCATE_INFO };
 	XrViewState view_state = { XR_TYPE_VIEW_STATE };
+	XrView located_views[REF_VR_MAX_EYES] = { 0 };
 	XrSpaceLocation head_location = { XR_TYPE_SPACE_LOCATION };
 	uint32_t view_count = 0;
 	XrResult result;
@@ -1075,11 +1075,22 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 	locate_info.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
 	locate_info.displayTime = xr.frame_state.predictedDisplayTime;
 	locate_info.space = xr.local_space;
-	result = xrLocateViews( xr.session, &locate_info, &view_state, REF_VR_MAX_EYES, &view_count, xr.views );
+	for( int i = 0; i < REF_VR_MAX_EYES; ++i )
+		located_views[i].type = XR_TYPE_VIEW;
+	result = xrLocateViews( xr.session, &locate_info, &view_state, REF_VR_MAX_EYES, &view_count, located_views );
 	if( GL_OpenXRCheck( result, "xrLocateViews" ) && view_count == REF_VR_MAX_EYES )
 	{
 		const XrViewStateFlags required = XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_VALID_BIT;
 		xr.views_valid = ( view_state.viewStateFlags & required ) == required;
+		/* A zero, inverted or out-of-range frustum cannot produce a usable projection. */
+		for( int i = 0; i < REF_VR_MAX_EYES && xr.views_valid; ++i )
+		{
+			const XrFovf *fov = &located_views[i].fov;
+			const float limit = M_PI_F / 2.0f;
+			xr.views_valid = fov->angleLeft > -limit && fov->angleLeft < fov->angleRight &&
+				fov->angleRight < limit && fov->angleDown > -limit &&
+				fov->angleDown < fov->angleUp && fov->angleUp < limit;
+		}
 	}
 
 	result = xrLocateSpace( xr.head_space, xr.local_space, xr.frame_state.predictedDisplayTime, &head_location );
@@ -1091,6 +1102,9 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 		else xr.views_valid = false;
 	}
 	else xr.views_valid = false;
+
+	if( xr.views_valid )
+		memcpy( xr.views, located_views, sizeof( xr.views ));
 
 	if( frame )
 	{
