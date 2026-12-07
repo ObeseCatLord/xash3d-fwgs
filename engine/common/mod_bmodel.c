@@ -1582,6 +1582,28 @@ static void Mod_LightMatrixFromTexMatrix( const mtexinfo_t *tx, float lmvecs[2][
 
 /*
 =================
+Mod_PointVecsProduct
+
+volatile forces rounding of every sum to double and result to float,
+same as compilers did it, otherwise x87 or FMA give different extents
+=================
+*/
+static float Mod_PointVecsProduct( const float *point, const float *vecs )
+{
+	volatile double val = 0.0;
+	volatile float res;
+
+	for( int i = 0; i < 3; i++ )
+		val += (double)point[i] * vecs[i];
+
+	val += vecs[3];
+	res = val;
+
+	return res;
+}
+
+/*
+=================
 Mod_CalcSurfaceExtents
 
 Fills in surf->texturemins[] and surf->extents[]
@@ -1625,14 +1647,22 @@ static void Mod_CalcSurfaceExtents( model_t *mod, msurface_t *surf, const dbspmo
 
 		for( int j = 0; j < 2; j++ )
 		{
+#if 0 // causes misaligned lightmap on ramp on cs_havana.bsp in either release i386 build or in -ffast-math build
 			val = DotProductPrecise( v->position, surf->texinfo->vecs[j] ) + surf->texinfo->vecs[j][3];
+#else
+			val = Mod_PointVecsProduct( v->position, surf->texinfo->vecs[j] );
+#endif
 			mins[j] = Q_min( val, mins[j] );
 			maxs[j] = Q_max( val, maxs[j] );
 		}
 
 		for( int j = 0; j < 2; j++ )
 		{
+#if 0 // same as above, therefore disabled
 			val = DotProductPrecise( v->position, info->lmvecs[j] ) + info->lmvecs[j][3];
+#else
+			val = Mod_PointVecsProduct( v->position, info->lmvecs[j] );
+#endif
 			lmmins[j] = Q_min( val, lmmins[j] );
 			lmmaxs[j] = Q_max( val, lmmaxs[j] );
 		}
@@ -2706,14 +2736,19 @@ static void Mod_TextureReplacementReport( const char *modelname, const char *tex
 static qboolean Mod_SearchForTextureReplacement( char *out, size_t size, const char *modelname, const char *texname, const char *type )
 {
 	const char *subdirs[] = { modelname, "common" };
+	// imagelib picks the decoder by extension; PNG covers AI-upscaled packs (e.g. the Half-Life: VR mod's)
+	const char *exts[] = { "dds", "png", "tga" };
 
 	for( int i = 0; i < ARRAYSIZE( subdirs ); i++ )
 	{
-		if( Q_snprintf( out, size, "materials/%s/%s%s.tga", subdirs[i], texname, type ) < 0 )
-			continue; // truncated name
+		for( int e = 0; e < ARRAYSIZE( exts ); e++ )
+		{
+			if( Q_snprintf( out, size, "materials/%s/%s%s.%s", subdirs[i], texname, type, exts[e] ) < 0 )
+				continue; // truncated name
 
-		if( g_fsapi.FileExists( out, false ))
-			return true; // found, load it
+			if( g_fsapi.FileExists( out, false ))
+				return true; // found, load it
+		}
 	}
 
 	Mod_TextureReplacementReport( modelname, texname, type, -1, "not found" );

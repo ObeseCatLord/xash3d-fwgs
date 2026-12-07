@@ -25,6 +25,7 @@ GNU General Public License for more details.
 #include "pm_local.h"
 #include "multi_emulator.h"
 #include "vr/vr_client.h"
+#include "vr/vr_game.h"
 
 #define CL_CONNECTION_TIMEOUT 15.0f
 #define CL_CONNECTION_RETRIES 5
@@ -475,7 +476,7 @@ static int CL_DriftInterpolationAmount( int goal )
 		cl.local.interp_amount += diff;
 	}
 
-	int	msec = cl.local.interp_amount * 1000.0f;
+	int	msec = Q_rint( cl.local.interp_amount * 1000.0f );
 	msec = bound( 0, msec, 100 );
 
 	return msec;
@@ -520,7 +521,7 @@ static void CL_ComputeClientInterpolationAmount( usercmd_t *cmd )
 	}
 
 	interpolation_time = bound( min_interp, interpolation_time, max_interp );
-	cmd->lerp_msec = CL_DriftInterpolationAmount( interpolation_time * 1000 );
+	cmd->lerp_msec = CL_DriftInterpolationAmount( Q_rint( interpolation_time * 1000.0f ));
 }
 
 /*
@@ -828,6 +829,12 @@ static void CL_CreateCmd( void )
 
 	// predict all unacknowledged movements
 	CL_PredictMovement( false );
+
+	/* The VR poses went to the game DLL before this prediction (Host_InputFrame), with the physical
+	 * crouch lift for the eye height before it. When prediction stands the player up, the hands were
+	 * placed one frame from the new eye with the old lift - the laser flashed from up high. Hand them
+	 * over again for drawing. */
+	CL_VRGameFrame();
 }
 
 void CL_WriteUsercmd( connprotocol_t proto, sizebuf_t *msg, int from, int to )
@@ -868,6 +875,7 @@ static void CL_WriteVRUsercmdSidecars( sizebuf_t *msg, int numcmds )
 		for( field = 0; field < 3; ++field ) MSG_WriteShort( msg, sample->weapon_velocity[field] );
 		for( field = 0; field < 3; ++field ) MSG_WriteShort( msg, sample->offhand_position[field] );
 		for( field = 0; field < 3; ++field ) MSG_WriteShort( msg, sample->offhand_angles[field] );
+		for( field = 0; field < 3; ++field ) MSG_WriteShort( msg, sample->offhand_velocity[field] );
 	}
 }
 

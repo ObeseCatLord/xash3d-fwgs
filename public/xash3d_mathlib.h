@@ -365,22 +365,19 @@ static inline float SwapFloat( float bf )
 	return UintAsFloat( li );
 }
 
-// isnan implementation is broken on IRIX as reported in https://github.com/FWGS/xash3d-fwgs/pull/1211
-#if defined( XASH_IRIX ) || !defined( isnan )
+// don't use isnan: it's broken on IRIX as reported in https://github.com/FWGS/xash3d-fwgs/pull/1211
+// and it's optimized out to false under -ffinite-math-only (-Ofast)
 static inline int IS_NAN( float x )
 {
-	int32_t i = FloatAsInt( x ); // only C
-	return ( i & ( 255 << 23 ) ) == ( 255 << 23 );
+	return ( FloatAsUint( x ) & 0x7fffffff ) > 0x7f800000;
 }
-#else
-#define IS_NAN isnan
-#endif
 #endif // __cplusplus
 
 
 static inline float anglemod( float a )
 {
-	a = (360.0f / 65536) * ((int)(a*(65536/360.0f)) & 65535);
+	// GoldSrc uses double here, so we do too
+	a = (360.0 / 65536) * ((int)(a*(65536/360.0)) & 65535);
 	return a;
 }
 

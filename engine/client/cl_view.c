@@ -123,9 +123,11 @@ static void V_SetRefParams( ref_params_t *fd )
 {
 	memset( fd, 0, sizeof( ref_params_t ));
 
-	// probably this is not needs
 	VectorCopy( refState.vieworg, fd->vieworg );
 	VectorCopy( refState.viewangles, fd->viewangles );
+
+	// Compute view vectors from angles each frame
+	AngleVectors( fd->viewangles, fd->forward, fd->right, fd->up );
 
 	fd->frametime = host.frametime;
 	fd->time = cl.time;
@@ -331,7 +333,8 @@ qboolean V_PreRender( void )
 	if( !ref.initialized )
 		return false;
 
-	if( host.status == HOST_SLEEP )
+	/* minimized window: skip drawing, except in VR where the headset still needs frames */
+	if( host.status == HOST_SLEEP && Cvar_VariableValue( "vr_enable" ) == 0.0f )
 		return false;
 
 	// if the screen is disabled (loading plaque is up)
@@ -393,6 +396,7 @@ void V_RenderView( void )
 	ref_viewpass_t	rvp;
 	ref_viewpass_t	base_rvp;
 	int		viewnum = 0;
+	qboolean	cinema;
 
 	if( !cl.video_prepped || ( !ui_renderworld.value && UI_IsVisible() && !cl.background ))
 		return; // still loading
@@ -404,13 +408,23 @@ void V_RenderView( void )
 	SCR_DirtyScreen();
 	ref.dllFuncs.GL_BackendStartFrame ();
 
+	/* VR cinema mode: a scripted camera's view goes on a flat screen, the world around it stays black */
+	cinema = CL_VRShouldRender() && CL_VRCinemaShowing();
+
 	do
 	{
 		clgame.dllFuncs.pfnCalcRefdef( &rp );
+
+		// client dll may replace viewmodel in pfnCalcRefdef, so set animtime again
+		// V_SetupViewModel did it only for the model known before this call
+		if( clgame.viewent.model && clgame.viewent.model->type == mod_studio )
+			clgame.viewent.curstate.animtime = cl.local.weaponstarttime;
+
 		V_GetRefParams( &rp, &rvp );
 		V_RefApplyOverview( &rvp );
 		V_ApplyRefUnderwater( &rvp );
-		CL_VRApplyHeadPose( &rvp );
+		if( !cinema )
+			CL_VRApplyHeadPose( &rvp ); /* the camera keeps its own angles (VR drops the body pitch) */
 		base_rvp = rvp;
 
 		if( viewnum == 0 && FBitSet( rvp.flags, RF_ONLY_CLIENTDRAW ))
@@ -418,7 +432,28 @@ void V_RenderView( void )
 			ref.dllFuncs.R_ClearScreen();
 		}
 
-		if( CL_VRShouldRender() )
+		if( cinema )
+		{
+			int width, height;
+
+			/* rendered once, like the desktop view; once the camera has ended the screen fades out on
+			 * its last image, so nothing is rendered */
+			if( CL_VRCinemaCamera() && CL_VRBeginCinema( &width, &height ))
+			{
+				rvp.fov_x = bound( 10.0f, cl.local.scr_fov, 150.0f );
+				rvp.fov_y = V_CalcFov( &rvp.fov_x, width, height );
+				if( r_adjust_fov.value )
+					V_AdjustFov( &rvp.fov_x, &rvp.fov_y, width, height, false );
+				GL_RenderFrame( &rvp );
+				CL_VRDrawEyeScreenFade();
+				CL_VREndCinema();
+			}
+		}
+		else if( CL_VRShouldRender() && viewnum > 0 )
+		{
+			/* extra views (the CS spectator's picture-in-picture overview) would fill a whole eye in VR */
+		}
+		else if( CL_VRShouldRender() )
 		{
 			int render_seed = (int)CL_VRFrameId();
 
@@ -429,7 +464,22 @@ void V_RenderView( void )
 				COM_SetRandomSeed( render_seed );
 				rvp = base_rvp;
 				GL_RenderFrame( &rvp );
+				CL_VRDrawEyeScreenFade();
+				CL_VRDrawCinemaWorldFade();
 				CL_VREndEye( eye );
+			}
+			if( CL_VRScopeLensActive( ))
+			{
+				int width, height;
+				if( CL_VRBeginScope( &width, &height ))
+				{
+					rvp = base_rvp;
+					rvp.fov_x = bound( 1.0f, cl.local.scr_fov, 150.0f );
+					rvp.fov_y = V_CalcFov( &rvp.fov_x, width, height );
+					CL_VRScopeView( &rvp ); /* the magnifier sets its own view and FOV */
+					GL_RenderFrame( &rvp );
+					CL_VREndScope();
+				}
 			}
 		}
 		else GL_RenderFrame( &rvp );

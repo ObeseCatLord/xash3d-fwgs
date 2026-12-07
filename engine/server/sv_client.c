@@ -2504,6 +2504,9 @@ static qboolean SV_EntInfo_f( sv_client_t *cl )
 
 	SV_ClientPrintf( cl, "flags: 0x%x\n", ent->v.flags );
 	SV_ClientPrintf( cl, "spawnflags: 0x%x\n", ent->v.spawnflags );
+	SV_ClientPrintf( cl, "time: %f ltime: %f nextthink: %f\n", sv.time, ent->v.ltime, ent->v.nextthink );
+	SV_ClientPrintf( cl, "velocity: %f %f %f frame: %f framerate: %f effects: 0x%x\n",
+		ent->v.velocity[0], ent->v.velocity[1], ent->v.velocity[2], ent->v.frame, ent->v.framerate, ent->v.effects );
 	return true;
 }
 
@@ -3251,16 +3254,25 @@ static qboolean SV_ReadVRUsercmdSidecars( sizebuf_t *msg, vr_usercmd_sidecar_t *
 		byte record[255];
 		if( !MSG_ReadBytes( msg, record, sizeof( record ), bytes ))
 			return false;
-		if( version != VR_USERCMD_SIDECAR_VERSION || bytes != VR_USERCMD_SIDECAR_WIRE_BYTES )
+		/* version 1 (older engines) is the version 2 record without the off-hand velocity and climb flags;
+		 * both are kept as current-version samples */
+		if(!( version == VR_USERCMD_SIDECAR_VERSION && bytes == VR_USERCMD_SIDECAR_WIRE_BYTES ) &&
+			!( version == 1 && bytes == VR_USERCMD_SIDECAR_V1_WIRE_BYTES ))
 			continue;
-		samples[i].version = (uint8_t)version;
-		samples[i].flags = record[0] & ( VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_POSE_VALID );
+		memset( &samples[i], 0, sizeof( samples[i] ));
+		samples[i].version = VR_USERCMD_SIDECAR_VERSION;
+		samples[i].flags = record[0] & ( VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_POSE_VALID |
+			( version >= 2 ? VR_USERCMD_SIDECAR_GAME_FLAGS : 0 ));
 		for( field = 0; field < 2; ++field ) samples[i].ladder_angles[field] = (int16_t)( record[1 + field * 2] | record[2 + field * 2] << 8 );
 		for( field = 0; field < 3; ++field ) samples[i].weapon_position[field] = (int16_t)( record[5 + field * 2] | record[6 + field * 2] << 8 );
 		for( field = 0; field < 3; ++field ) samples[i].weapon_angles[field] = (int16_t)( record[11 + field * 2] | record[12 + field * 2] << 8 );
 		for( field = 0; field < 3; ++field ) samples[i].weapon_velocity[field] = (int16_t)( record[17 + field * 2] | record[18 + field * 2] << 8 );
 		for( field = 0; field < 3; ++field ) samples[i].offhand_position[field] = (int16_t)( record[23 + field * 2] | record[24 + field * 2] << 8 );
 		for( field = 0; field < 3; ++field ) samples[i].offhand_angles[field] = (int16_t)( record[29 + field * 2] | record[30 + field * 2] << 8 );
+		if( version >= 2 )
+		{
+			for( field = 0; field < 3; ++field ) samples[i].offhand_velocity[field] = (int16_t)( record[35 + field * 2] | record[36 + field * 2] << 8 );
+		}
 	}
 	return true;
 }
@@ -3286,9 +3298,13 @@ static void Test_WriteVRUsercmdSidecarRecord( sizebuf_t *msg, const vr_usercmd_s
 	for( field = 0; field < 3; ++field ) Test_WriteVRUsercmdSidecarValue( record, &offset, sample->weapon_velocity[field] );
 	for( field = 0; field < 3; ++field ) Test_WriteVRUsercmdSidecarValue( record, &offset, sample->offhand_position[field] );
 	for( field = 0; field < 3; ++field ) Test_WriteVRUsercmdSidecarValue( record, &offset, sample->offhand_angles[field] );
+	for( field = 0; field < 3; ++field ) Test_WriteVRUsercmdSidecarValue( record, &offset, sample->offhand_velocity[field] );
 	TASSERT_EQi( offset, VR_USERCMD_SIDECAR_WIRE_BYTES );
 	MSG_WriteBytes( msg, record, sizeof( record ));
 }
+
+static uint32_t VR_USERCMD_SIDECAR_CALL Test_SidecarVersion2( void ) { return 2; }
+static uint32_t VR_USERCMD_SIDECAR_CALL Test_SidecarVersionNewer( void ) { return VR_USERCMD_SIDECAR_VERSION + 1; }
 
 void Test_RunVRUsercmdSidecar( void )
 {
@@ -3320,6 +3336,38 @@ void Test_RunVRUsercmdSidecar( void )
 	VR_UsercmdSidecarApplyPose( &samples[0], &pose );
 	TASSERT_EQi( samples[0].flags, VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_POSE_VALID );
 	TASSERT_EQi( samples[0].weapon_position[0], 123 );
+	/* climb flags and the off-hand velocity come with the pose */
+	pose.flags = VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_CLIMB_WEAPON;
+	pose.offhand_velocity[2] = -77;
+	VR_UsercmdSidecarApplyPose( &samples[0], &pose );
+	TASSERT_EQi( samples[0].flags, VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_CLIMB_WEAPON );
+	TASSERT_EQi( samples[0].offhand_velocity[2], -77 );
+	/* a version 1 pose (older client DLL) brings neither */
+	memset( &samples[1], 0, sizeof( samples[1] ));
+	pose.version = 1;
+	VR_UsercmdSidecarApplyPose( &samples[1], &pose );
+	TASSERT_EQi( samples[1].version, VR_USERCMD_SIDECAR_VERSION );
+	TASSERT_EQi( samples[1].flags, VR_USERCMD_SIDECAR_POSE_VALID );
+	TASSERT_EQi( samples[1].weapon_position[0], 123 );
+	TASSERT_EQi( samples[1].offhand_velocity[2], 0 );
+
+	/* Game DLLs get records of their own version: no version export = version 1 */
+	TASSERT_EQi( VR_UsercmdSidecarConsumerVersion( NULL ), 1 );
+	TASSERT_EQi( VR_UsercmdSidecarConsumerVersion( Test_SidecarVersion2 ), 2 );
+	TASSERT_EQi( VR_UsercmdSidecarConsumerVersion( Test_SidecarVersionNewer ), 0 );
+	TASSERT( VR_UsercmdSidecarForConsumer( &written[0], &samples[0], 1 ));
+	TASSERT_EQi( written[0].version, 1 );
+	TASSERT_EQi( written[0].flags, VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_POSE_VALID );
+	TASSERT_EQi( written[0].weapon_position[0], 123 );
+	TASSERT_EQi( written[0].offhand_velocity[2], 0 );
+	TASSERT( VR_UsercmdSidecarForConsumer( &written[0], &samples[0], 2 ));
+	TASSERT_EQi( written[0].version, 2 );
+	TASSERT_EQi( written[0].flags, samples[0].flags );
+	TASSERT_EQi( written[0].offhand_velocity[2], -77 );
+	TASSERT( !VR_UsercmdSidecarForConsumer( &written[0], &samples[0], 0 ));
+	samples[0].version = 1; /* internal samples are always the current version */
+	TASSERT( !VR_UsercmdSidecarForConsumer( &written[0], &samples[0], 1 ));
+	memset( written, 0, sizeof( written ));
 
 	TASSERT_EQi( VR_UsercmdSidecarQuantize( FLT_MAX, 8.0f ), 32767 );
 	TASSERT_EQi( VR_UsercmdSidecarQuantize( -FLT_MAX, 8.0f ), -32768 );
@@ -3332,7 +3380,7 @@ void Test_RunVRUsercmdSidecar( void )
 	written[1].flags = VR_USERCMD_SIDECAR_LADDER_VALID;
 	written[1].ladder_angles[0] = 1024;
 	written[1].ladder_angles[1] = -2048;
-	written[0].flags = VR_USERCMD_SIDECAR_POSE_VALID | 0x80;
+	written[0].flags = VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_CLIMB_OFFHAND | 0x80;
 	written[0].ladder_angles[0] = -512;
 	written[0].ladder_angles[1] = 768;
 	written[0].weapon_position[0] = 101;
@@ -3350,6 +3398,9 @@ void Test_RunVRUsercmdSidecar( void )
 	written[0].offhand_angles[0] = 1304;
 	written[0].offhand_angles[1] = -1405;
 	written[0].offhand_angles[2] = 1506;
+	written[0].offhand_velocity[0] = -1607;
+	written[0].offhand_velocity[1] = 1708;
+	written[0].offhand_velocity[2] = -1809;
 	Test_WriteVRUsercmdSidecarRecord( &msg, &written[1] );
 	Test_WriteVRUsercmdSidecarRecord( &msg, &written[0] );
 	MSG_StartReading( &msg, data, sizeof( data ), 0, MSG_GetNumBitsWritten( &msg ));
@@ -3357,7 +3408,7 @@ void Test_RunVRUsercmdSidecar( void )
 	TASSERT_EQi( samples[1].flags, VR_USERCMD_SIDECAR_LADDER_VALID );
 	TASSERT_EQi( samples[1].ladder_angles[0], 1024 );
 	TASSERT_EQi( samples[1].ladder_angles[1], -2048 );
-	TASSERT_EQi( samples[0].flags, VR_USERCMD_SIDECAR_POSE_VALID );
+	TASSERT_EQi( samples[0].flags, VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_CLIMB_OFFHAND );
 	TASSERT_EQi( samples[0].ladder_angles[0], -512 );
 	TASSERT_EQi( samples[0].ladder_angles[1], 768 );
 	TASSERT_EQi( samples[0].weapon_position[0], 101 );
@@ -3375,6 +3426,29 @@ void Test_RunVRUsercmdSidecar( void )
 	TASSERT_EQi( samples[0].offhand_angles[0], 1304 );
 	TASSERT_EQi( samples[0].offhand_angles[1], -1405 );
 	TASSERT_EQi( samples[0].offhand_angles[2], 1506 );
+	TASSERT_EQi( samples[0].offhand_velocity[0], -1607 );
+	TASSERT_EQi( samples[0].offhand_velocity[1], 1708 );
+	TASSERT_EQi( samples[0].offhand_velocity[2], -1809 );
+
+	/* A version 1 record (older engine): 35 bytes, read as a current sample without off-hand velocity
+	 * or climb flags. */
+	MSG_Init( &msg, __func__, data, sizeof( data ));
+	MSG_WriteByte( &msg, 1 );
+	MSG_WriteByte( &msg, VR_USERCMD_SIDECAR_V1_WIRE_BYTES );
+	written[0].flags = VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_LADDER_VALID | VR_USERCMD_SIDECAR_CLIMB_WEAPON;
+	written[0].ladder_angles[0] = 1;
+	written[0].offhand_velocity[0] = 55;
+	Test_WriteVRUsercmdSidecarRecord( &msg, &written[0] );
+	msg.iCurBit -= ( VR_USERCMD_SIDECAR_WIRE_BYTES - VR_USERCMD_SIDECAR_V1_WIRE_BYTES ) * 8; /* drop the v2 tail */
+	MSG_StartReading( &msg, data, sizeof( data ), 0, MSG_GetNumBitsWritten( &msg ));
+	memset( samples, 0, sizeof( samples ));
+	TASSERT( SV_ReadVRUsercmdSidecars( &msg, samples, 1 ));
+	TASSERT_EQi( samples[0].version, VR_USERCMD_SIDECAR_VERSION );
+	TASSERT_EQi( samples[0].flags, VR_USERCMD_SIDECAR_POSE_VALID | VR_USERCMD_SIDECAR_LADDER_VALID );
+	TASSERT_EQi( samples[0].ladder_angles[0], 1 );
+	TASSERT_EQi( samples[0].offhand_angles[2], 1506 );
+	TASSERT_EQi( samples[0].offhand_velocity[0], 0 );
+	TASSERT_EQi( MSG_GetNumBitsLeft( &msg ), 0 );
 
 	MSG_Init( &msg, __func__, data, sizeof( data ));
 	MSG_WriteByte( &msg, VR_USERCMD_SIDECAR_VERSION + 1 );
