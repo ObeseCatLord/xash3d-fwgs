@@ -170,6 +170,8 @@ typedef struct gl_openxr_state_s
 	qboolean tracked_controllers_once;
 	qboolean reference_changed;
 	qboolean exit_requested;
+	qboolean input_interrupted;
+	uint32_t input_rearm[REF_VR_MAX_HANDS];
 	int current_eye;
 	uint64_t frame_id;
 
@@ -716,43 +718,72 @@ static void GL_OpenXRFillPose( const XrPosef *pose, ref_vr_pose_t *out )
 	GL_OpenXRQuatToBasis( pose->orientation, out->forward, out->right, out->up );
 }
 
-static qboolean GL_OpenXRGetBooleanAction( XrAction action, XrPath hand_path, qboolean *value )
+enum
+{
+	GL_XR_TRIGGER = BIT( 5 ), GL_XR_SQUEEZE = BIT( 6 ), GL_XR_STICK = BIT( 7 ),
+};
+
+static void GL_OpenXRRearmActions( void )
+{
+	for( int hand = 0; hand < REF_VR_MAX_HANDS; ++hand )
+		xr.input_rearm[hand] = REF_VR_BUTTON_PRIMARY | REF_VR_BUTTON_SECONDARY |
+			REF_VR_BUTTON_MENU | REF_VR_BUTTON_STICK | REF_VR_BUTTON_VOICE |
+			GL_XR_TRIGGER | GL_XR_SQUEEZE | GL_XR_STICK;
+}
+
+static qboolean GL_OpenXRActionBlocked( int hand, uint32_t mask, qboolean active, qboolean neutral )
+{
+	/* An inactive action cannot prove the player released it. */
+	if( !active ) SetBits( xr.input_rearm[hand], mask );
+	else if( neutral ) ClearBits( xr.input_rearm[hand], mask );
+	return FBitSet( xr.input_rearm[hand], mask );
+}
+
+static qboolean GL_OpenXRGetBooleanAction( XrAction action, int hand, uint32_t mask, ref_vr_hand_t *out )
 {
 	XrActionStateGetInfo get_info = { XR_TYPE_ACTION_STATE_GET_INFO };
 	XrActionStateBoolean state = { XR_TYPE_ACTION_STATE_BOOLEAN };
 
 	get_info.action = action;
-	get_info.subactionPath = hand_path;
+	get_info.subactionPath = xr.actions.hand_paths[hand];
 	if( !GL_OpenXRCheck( xrGetActionStateBoolean( xr.session, &get_info, &state ), "xrGetActionStateBoolean" ))
+	{
+		SetBits( xr.input_rearm[hand], mask );
 		return false;
-	*value = state.isActive && state.currentState;
+	}
+	if( !GL_OpenXRActionBlocked( hand, mask, state.isActive, !state.currentState ) && state.currentState )
+		SetBits( out->buttons, mask );
 	return true;
 }
 
-static qboolean GL_OpenXRGetFloatAction( XrAction action, XrPath hand_path, float *value )
+static qboolean GL_OpenXRGetFloatAction( XrAction action, int hand, uint32_t mask, float *value )
 {
 	XrActionStateGetInfo get_info = { XR_TYPE_ACTION_STATE_GET_INFO };
 	XrActionStateFloat state = { XR_TYPE_ACTION_STATE_FLOAT };
 
 	get_info.action = action;
-	get_info.subactionPath = hand_path;
+	get_info.subactionPath = xr.actions.hand_paths[hand];
 	if( !GL_OpenXRCheck( xrGetActionStateFloat( xr.session, &get_info, &state ), "xrGetActionStateFloat" ))
 		return false;
-	*value = state.isActive ? state.currentState : 0.0f;
+	qboolean usable = state.isActive && state.currentState >= 0.0f && state.currentState <= 1.0f;
+	*value = GL_OpenXRActionBlocked( hand, mask, usable, state.currentState < 0.25f ) ? 0.0f : state.currentState;
 	return true;
 }
 
-static qboolean GL_OpenXRGetVector2Action( XrAction action, XrPath hand_path, float value[2] )
+static qboolean GL_OpenXRGetVector2Action( XrAction action, int hand, float value[2] )
 {
 	XrActionStateGetInfo get_info = { XR_TYPE_ACTION_STATE_GET_INFO };
 	XrActionStateVector2f state = { XR_TYPE_ACTION_STATE_VECTOR2F };
 
 	get_info.action = action;
-	get_info.subactionPath = hand_path;
+	get_info.subactionPath = xr.actions.hand_paths[hand];
 	if( !GL_OpenXRCheck( xrGetActionStateVector2f( xr.session, &get_info, &state ), "xrGetActionStateVector2f" ))
 		return false;
-	value[0] = state.isActive ? state.currentState.x : 0.0f;
-	value[1] = state.isActive ? state.currentState.y : 0.0f;
+	float x = fabsf( state.currentState.x ), y = fabsf( state.currentState.y );
+	qboolean blocked = GL_OpenXRActionBlocked( hand, GL_XR_STICK, state.isActive && x <= 1.0f && y <= 1.0f,
+		x < 0.25f && y < 0.25f );
+	value[0] = blocked ? 0.0f : state.currentState.x;
+	value[1] = blocked ? 0.0f : state.currentState.y;
 	return true;
 }
 
@@ -924,39 +955,20 @@ static qboolean GL_OpenXRFillHands( ref_vr_hand_t hands[REF_VR_MAX_HANDS] )
 
 	for( int hand = 0; hand < REF_VR_MAX_HANDS; ++hand )
 	{
-		qboolean pressed;
-
 		valid = GL_OpenXRFillHandPose( hand, xr.actions.grip_pose, xr.actions.grip_spaces[hand],
 			REF_VR_HAND_GRIP_VALID, true, &hands[hand] ) && valid;
 		valid = GL_OpenXRFillHandPose( hand, xr.actions.aim_pose, xr.actions.aim_spaces[hand],
 			REF_VR_HAND_AIM_VALID, false, &hands[hand] ) && valid;
-		valid = GL_OpenXRGetFloatAction( xr.actions.trigger, xr.actions.hand_paths[hand], &hands[hand].trigger ) && valid;
-		valid = GL_OpenXRGetFloatAction( xr.actions.squeeze, xr.actions.hand_paths[hand], &hands[hand].squeeze ) && valid;
+		valid = GL_OpenXRGetFloatAction( xr.actions.trigger, hand, GL_XR_TRIGGER, &hands[hand].trigger ) && valid;
+		valid = GL_OpenXRGetFloatAction( xr.actions.squeeze, hand, GL_XR_SQUEEZE, &hands[hand].squeeze ) && valid;
 		if( REF_VR_SQUEEZE_PRESSED( hands[hand].squeeze ))
 			SetBits( hands[hand].flags, REF_VR_HAND_SQUEEZE_PRESSED );
-		valid = GL_OpenXRGetVector2Action( xr.actions.stick, xr.actions.hand_paths[hand], hands[hand].stick ) && valid;
-		if( GL_OpenXRGetBooleanAction( xr.actions.primary, xr.actions.hand_paths[hand], &pressed ))
-		{
-			if( pressed ) SetBits( hands[hand].buttons, REF_VR_BUTTON_PRIMARY );
-		}
-		else valid = false;
-		if( GL_OpenXRGetBooleanAction( xr.actions.secondary, xr.actions.hand_paths[hand], &pressed ))
-		{
-			if( pressed ) SetBits( hands[hand].buttons, REF_VR_BUTTON_SECONDARY );
-		}
-		else valid = false;
-		if( GL_OpenXRGetBooleanAction( xr.actions.menu, xr.actions.hand_paths[hand], &pressed ))
-		{
-			if( pressed ) SetBits( hands[hand].buttons, REF_VR_BUTTON_MENU );
-		}
-		else valid = false;
-		if( GL_OpenXRGetBooleanAction( xr.actions.stick_click, xr.actions.hand_paths[hand], &pressed ))
-		{
-			if( pressed ) SetBits( hands[hand].buttons, REF_VR_BUTTON_STICK );
-		}
-		else valid = false;
-		if( GL_OpenXRGetBooleanAction( xr.actions.voice, xr.actions.hand_paths[hand], &pressed ) && pressed )
-			SetBits( hands[hand].buttons, REF_VR_BUTTON_VOICE );
+		valid = GL_OpenXRGetVector2Action( xr.actions.stick, hand, hands[hand].stick ) && valid;
+		valid = GL_OpenXRGetBooleanAction( xr.actions.primary, hand, REF_VR_BUTTON_PRIMARY, &hands[hand] ) && valid;
+		valid = GL_OpenXRGetBooleanAction( xr.actions.secondary, hand, REF_VR_BUTTON_SECONDARY, &hands[hand] ) && valid;
+		valid = GL_OpenXRGetBooleanAction( xr.actions.menu, hand, REF_VR_BUTTON_MENU, &hands[hand] ) && valid;
+		valid = GL_OpenXRGetBooleanAction( xr.actions.stick_click, hand, REF_VR_BUTTON_STICK, &hands[hand] ) && valid;
+		GL_OpenXRGetBooleanAction( xr.actions.voice, hand, REF_VR_BUTTON_VOICE, &hands[hand] );
 	}
 	return valid;
 }
@@ -968,7 +980,8 @@ static qboolean GL_OpenXRSyncActions( void )
 
 	sync_info.countActiveActionSets = 1;
 	sync_info.activeActionSets = &active_set;
-	return GL_OpenXRCheck( xrSyncActions( xr.session, &sync_info ), "xrSyncActions" );
+	const XrResult result = xrSyncActions( xr.session, &sync_info );
+	return GL_OpenXRCheck( result, "xrSyncActions" ) && result == XR_SUCCESS;
 }
 
 static void GL_OpenXRDestroyEye( gl_openxr_eye_t *eye )
@@ -1493,9 +1506,13 @@ static void GL_OpenXRPollEvents( void )
 			if( changed->session == xr.session )
 				GL_OpenXRLogInteractionProfiles();
 		}
-		else if( event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED )
+		else if( event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED &&
+			((const XrEventDataSessionStateChanged *)&event)->session == xr.session )
 		{
 			const XrEventDataSessionStateChanged *changed = (const XrEventDataSessionStateChanged *)&event;
+			if( xr.focused && changed->state != XR_SESSION_STATE_FOCUSED )
+				xr.input_interrupted = true;
+			xr.focused = changed->state == XR_SESSION_STATE_FOCUSED;
 			xr.session_state = changed->state;
 			switch( changed->state )
 			{
@@ -1516,13 +1533,6 @@ static void GL_OpenXRPollEvents( void )
 				}
 				memset( xr.haptic_until, 0, sizeof( xr.haptic_until ));
 				memset( xr.haptic_sustained, 0, sizeof( xr.haptic_sustained ));
-				break;
-			case XR_SESSION_STATE_FOCUSED:
-				xr.focused = true;
-				break;
-			case XR_SESSION_STATE_VISIBLE:
-			case XR_SESSION_STATE_SYNCHRONIZED:
-				xr.focused = false;
 				break;
 			case XR_SESSION_STATE_EXITING:
 			case XR_SESSION_STATE_LOSS_PENDING:
@@ -1590,10 +1600,16 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 	memset( &xr.frame_state, 0, sizeof( xr.frame_state ));
 	xr.frame_state.type = XR_TYPE_FRAME_STATE;
 	if( !GL_OpenXRCheck( xrWaitFrame( xr.session, &wait_info, &xr.frame_state ), "xrWaitFrame" ))
+	{
+		GL_OpenXRRearmActions();
 		return false;
+	}
 	result = xrBeginFrame( xr.session, &begin_info );
 	if( !GL_OpenXRCheck( result, "xrBeginFrame" ))
+	{
+		GL_OpenXRRearmActions();
 		return false;
+	}
 	if( result == XR_FRAME_DISCARDED )
 		xr.frame_state.shouldRender = XR_FALSE;
 
@@ -1609,7 +1625,11 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 	xr.scope.rendering = false;
 	for( int i = 0; i < REF_VR_MAX_EYES; ++i )
 		xr.eyes[i].ready = false;
-	actions_synced = GL_OpenXRSyncActions();
+	/* Report one invalid sample to the engine even if focus returned in the
+	 * same event batch, so it cancels a drag or held gameplay command. */
+	actions_synced = xr.focused && !xr.input_interrupted && !xr.exit_requested &&
+		xr.frame_state.shouldRender && GL_OpenXRSyncActions();
+	xr.input_interrupted = false;
 
 	locate_info.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
 	locate_info.displayTime = xr.frame_state.predictedDisplayTime;
@@ -1666,7 +1686,7 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 		frame->flags = REF_VR_FRAME_SESSION_ACTIVE;
 		if( xr.focused ) SetBits( frame->flags, REF_VR_FRAME_FOCUSED );
 		if( actions_synced )
-			actions_synced = GL_OpenXRFillHands( frame->hands );
+			actions_synced = GL_OpenXRFillHands( frame->hands ) && !xr.exit_requested;
 		if( actions_synced ) SetBits( frame->flags, REF_VR_FRAME_ACTIONS_VALID );
 		if( actions_synced && !xr.tracked_controllers_once )
 		{
@@ -1688,6 +1708,7 @@ qboolean GL_OpenXRFrameBegin( ref_vr_frame_t *frame )
 		if( xr.frame_state.shouldRender && xr.views_valid )
 			SetBits( frame->flags, REF_VR_FRAME_SHOULD_RENDER );
 	}
+	if( !actions_synced ) GL_OpenXRRearmActions();
 	xr.reference_changed = false;
 
 	return true;
