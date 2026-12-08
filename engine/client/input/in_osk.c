@@ -80,6 +80,9 @@ static const char *osk_keylayout[][4] =
 static struct osk_s
 {
 	qboolean enable;
+	qboolean vr_visible;
+	int vr_layout;
+	int vr_hover;
 	int      curlayout;
 	qboolean shift;
 	qboolean sending;
@@ -226,6 +229,62 @@ void OSK_EnableTextInput( qboolean enable, qboolean force )
 #define X_STEP  0.05625
 #define Y_STEP  0.0825
 
+void OSK_VRSetVisible( qboolean visible )
+{
+	if( visible == osk.vr_visible )
+		return;
+	osk.vr_visible = visible;
+	osk.vr_layout = OSK_DEFAULT;
+	osk.vr_hover = 0;
+}
+
+void OSK_VRKey( int key )
+{
+	/* Bypass the gamepad OSK when forwarding a control key to the field. */
+	osk.sending = osk.enable && osk_enable.value;
+	Key_Event( key, true );
+	osk.sending = osk.enable && osk_enable.value;
+	Key_Event( key, false );
+}
+
+qboolean OSK_VRPointer( float x, float y, qboolean click )
+{
+	int key, column, row;
+
+	osk.vr_hover = 0;
+	if( !osk.vr_visible || !( x >= X_START && x < X_START + MAX_OSK_ROWS * X_STEP &&
+		y >= Y_START && y < Y_START + MAX_OSK_LINES * Y_STEP ))
+		return false;
+
+	column = ( x - X_START ) / X_STEP;
+	row = ( y - Y_START ) / Y_STEP;
+	if( column >= MAX_OSK_ROWS || row >= MAX_OSK_LINES )
+		return false;
+	osk.vr_hover = (byte)osk_keylayout[osk.vr_layout][row][column];
+	if( !click )
+		return true;
+
+	switch( osk.vr_hover )
+	{
+	case OSK_SHIFT:
+		osk.vr_layout = osk.vr_layout == OSK_DEFAULT ? OSK_UPPER : OSK_DEFAULT;
+		return true;
+	case OSK_ENTER: key = K_ENTER; break;
+	case OSK_BACKSPACE: key = K_BACKSPACE; break;
+	case OSK_TAB: key = K_TAB; break;
+	default:
+	{
+		const char text[] = { osk.vr_hover, 0 };
+		Key_TextEvent( text );
+		osk.vr_layout = OSK_DEFAULT;
+		return true;
+	}
+	}
+
+	OSK_VRKey( key );
+	return true;
+}
+
 /*
 ============
 OSK_DrawSymbolButton
@@ -242,7 +301,7 @@ static void OSK_DrawSymbolButton( int symb, float x, float y, float width, float
 	    w = width * refState.width,
 	    h = height * refState.height;
 
-	if( symb == osk.curbutton.val )
+	if( symb == ( osk.vr_visible ? osk.vr_hover : osk.curbutton.val ))
 		ref.dllFuncs.FillRGBA( kRenderTransTexture, x1, y1, w, h, 255, 160, 0, 100 );
 
 	if( !symb || symb == ' ' || ( symb >= OSK_TAB && symb < OSK_SPECKEY_LAST ))
@@ -281,11 +340,11 @@ Draw on screen keyboard, if enabled
 */
 void OSK_Draw( void )
 {
-	const char **curlayout = osk_keylayout[osk.curlayout]; // shortcut :)
+	const char **curlayout = osk_keylayout[osk.vr_visible ? osk.vr_layout : osk.curlayout];
 	float      x, y;
 	int i, j;
 
-	if( !osk.enable || !osk_enable.value || !osk.curbutton.val )
+	if( !osk.vr_visible && ( !osk.enable || !osk_enable.value || !osk.curbutton.val ))
 		return;
 
 	// draw keyboard
@@ -298,6 +357,8 @@ void OSK_Draw( void )
 
 	OSK_DrawSpecialButton( "sh", X_START, Y_START + Y_STEP * 3, X_STEP, Y_STEP );
 	OSK_DrawSpecialButton( "en", X_START + X_STEP * 12, Y_START + Y_STEP * 3, X_STEP, Y_STEP );
+	if( osk.vr_visible )
+		OSK_DrawSpecialButton( "sp", X_START + X_STEP * 11, Y_START + Y_STEP * 3, X_STEP, Y_STEP );
 
 	for( y = Y_START, j = 0; j < MAX_OSK_LINES; j++, y += Y_STEP )
 		for( x = X_START, i = 0; i < MAX_OSK_ROWS; i++, x += X_STEP )

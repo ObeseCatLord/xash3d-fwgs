@@ -1015,6 +1015,19 @@ void CL_CharEvent( int key )
 	}
 }
 
+void Key_TextEvent( const char *text )
+{
+	VGui_ReportTextInput( text );
+	for( ; *text; text++ )
+	{
+		int ch = (byte)*text;
+		if( !cls.accept_utf8 )
+			ch = Con_UtfProcessCharForce( ch );
+		if( ch )
+			CL_CharEvent( ch );
+	}
+}
+
 /*
 ============
 Key_ToUpper

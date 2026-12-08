@@ -144,6 +144,7 @@ typedef struct gl_openxr_actions_s
 	XrAction secondary;
 	XrAction menu;
 	XrAction stick_click;
+	XrAction voice;
 	XrAction haptic;
 	XrSpace grip_spaces[REF_VR_MAX_HANDS];
 	XrSpace aim_spaces[REF_VR_MAX_HANDS];
@@ -431,6 +432,7 @@ static qboolean GL_OpenXRCreateActions( void )
 		GL_OpenXRCreateAction( &xr.actions.secondary, XR_ACTION_TYPE_BOOLEAN_INPUT, "secondary", "Secondary" ) &&
 		GL_OpenXRCreateAction( &xr.actions.menu, XR_ACTION_TYPE_BOOLEAN_INPUT, "menu", "Menu" ) &&
 		GL_OpenXRCreateAction( &xr.actions.stick_click, XR_ACTION_TYPE_BOOLEAN_INPUT, "stick_click", "Stick Click" ) &&
+		GL_OpenXRCreateAction( &xr.actions.voice, XR_ACTION_TYPE_BOOLEAN_INPUT, "voice", "Push to Talk" ) &&
 		GL_OpenXRCreateAction( &xr.actions.haptic, XR_ACTION_TYPE_VIBRATION_OUTPUT, "haptic", "Haptic" );
 }
 
@@ -470,7 +472,7 @@ static void GL_OpenXRSuggestBindings( const char *profile_name, const gl_openxr_
 	GL_OpenXRCheck( xrSuggestInteractionProfileBindings( xr.instance, &suggest_info ), "xrSuggestInteractionProfileBindings" );
 }
 
-static void GL_OpenXRSuggestInteractionProfiles( void )
+static void GL_OpenXRSuggestInteractionProfiles( qboolean frame_controller )
 {
 	const gl_openxr_binding_t simple_bindings[] = {
 		{ xr.actions.grip_pose, "/user/hand/left/input/grip/pose", "/user/hand/right/input/grip/pose" },
@@ -526,11 +528,27 @@ static void GL_OpenXRSuggestInteractionProfiles( void )
 		{ xr.actions.haptic, "/user/hand/left/output/haptic", "/user/hand/right/output/haptic" },
 	};
 
+	const gl_openxr_binding_t frame_bindings[] = {
+		{ xr.actions.grip_pose, "/user/hand/left/input/grip/pose", "/user/hand/right/input/grip/pose" },
+		{ xr.actions.aim_pose, "/user/hand/left/input/aim/pose", "/user/hand/right/input/aim/pose" },
+		{ xr.actions.trigger, "/user/hand/left/input/trigger/value", "/user/hand/right/input/trigger/value" },
+		{ xr.actions.squeeze, "/user/hand/left/input/squeeze/value", "/user/hand/right/input/squeeze/value" },
+		{ xr.actions.stick, "/user/hand/left/input/thumbstick", "/user/hand/right/input/thumbstick" },
+		{ xr.actions.primary, "/user/hand/left/input/dpad_down/click", "/user/hand/right/input/a/click" },
+		{ xr.actions.secondary, "/user/hand/left/input/dpad_right/click", "/user/hand/right/input/b/click" },
+		{ xr.actions.menu, "/user/hand/left/input/view/click", "/user/hand/right/input/menu/click" },
+		{ xr.actions.stick_click, "/user/hand/left/input/thumbstick/click", "/user/hand/right/input/thumbstick/click" },
+		{ xr.actions.voice, "/user/hand/left/input/bumper/click", "/user/hand/right/input/bumper/click" },
+		{ xr.actions.haptic, "/user/hand/left/output/haptic", "/user/hand/right/output/haptic" },
+	};
+
 	GL_OpenXRSuggestBindings( "/interaction_profiles/khr/simple_controller", simple_bindings, ARRAYSIZE( simple_bindings ));
 	GL_OpenXRSuggestBindings( "/interaction_profiles/oculus/touch_controller", touch_bindings, ARRAYSIZE( touch_bindings ));
 	GL_OpenXRSuggestBindings( "/interaction_profiles/valve/index_controller", index_bindings, ARRAYSIZE( index_bindings ));
 	GL_OpenXRSuggestBindings( "/interaction_profiles/microsoft/motion_controller", motion_bindings, ARRAYSIZE( motion_bindings ));
 	GL_OpenXRSuggestBindings( "/interaction_profiles/htc/vive_controller", vive_bindings, ARRAYSIZE( vive_bindings ));
+	if( frame_controller )
+		GL_OpenXRSuggestBindings( "/interaction_profiles/valve/frame_controller_valve", frame_bindings, ARRAYSIZE( frame_bindings ));
 }
 
 static qboolean GL_OpenXRCreateActionSpaces( void )
@@ -937,6 +955,8 @@ static qboolean GL_OpenXRFillHands( ref_vr_hand_t hands[REF_VR_MAX_HANDS] )
 			if( pressed ) SetBits( hands[hand].buttons, REF_VR_BUTTON_STICK );
 		}
 		else valid = false;
+		if( GL_OpenXRGetBooleanAction( xr.actions.voice, xr.actions.hand_paths[hand], &pressed ) && pressed )
+			SetBits( hands[hand].buttons, REF_VR_BUTTON_VOICE );
 	}
 	return valid;
 }
@@ -1153,9 +1173,38 @@ static qboolean GL_OpenXRCreateEye( gl_openxr_eye_t *eye, const XrViewConfigurat
 	return true;
 }
 
+static qboolean GL_OpenXRHasExtension( const char *name )
+{
+	XrExtensionProperties *properties;
+	uint32_t count;
+	qboolean present = false;
+
+	if( XR_FAILED( xrEnumerateInstanceExtensionProperties( NULL, 0, &count, NULL )) || !count )
+		return false;
+	properties = calloc( count, sizeof( *properties ));
+	if( !properties )
+		return false;
+	for( uint32_t i = 0; i < count; ++i )
+		properties[i].type = XR_TYPE_EXTENSION_PROPERTIES;
+	if( XR_SUCCEEDED( xrEnumerateInstanceExtensionProperties( NULL, count, &count, properties )))
+	{
+		for( uint32_t i = 0; i < count; ++i )
+		{
+			if( !Q_strcmp( properties[i].extensionName, name ))
+			{
+				present = true;
+				break;
+			}
+		}
+	}
+	free( properties );
+	return present;
+}
+
 static qboolean GL_OpenXRInitialize( void )
 {
-	const char *extensions[] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME };
+	const char *extensions[] = { XR_KHR_OPENGL_ENABLE_EXTENSION_NAME, "XR_VALVE_frame_controller_interaction" };
+	qboolean frame_controller = GL_OpenXRHasExtension( extensions[1] );
 	XrInstanceCreateInfo instance_info = { XR_TYPE_INSTANCE_CREATE_INFO };
 	XrSystemGetInfo system_info = { XR_TYPE_SYSTEM_GET_INFO };
 	PFN_xrGetOpenGLGraphicsRequirementsKHR get_requirements = NULL;
@@ -1188,14 +1237,14 @@ static qboolean GL_OpenXRInitialize( void )
 	Q_strncpy( instance_info.applicationInfo.engineName, "Xash3D FWGS", XR_MAX_ENGINE_NAME_SIZE );
 	instance_info.applicationInfo.engineVersion = 1;
 	instance_info.applicationInfo.apiVersion = XR_API_VERSION_1_0; // SteamVR rejects 1.1 (XR_ERROR_API_VERSION_UNSUPPORTED)
-	instance_info.enabledExtensionCount = ARRAYSIZE( extensions );
+	instance_info.enabledExtensionCount = frame_controller ? ARRAYSIZE( extensions ) : 1;
 	instance_info.enabledExtensionNames = extensions;
 
 	if( !GL_OpenXRCheck( xrCreateInstance( &instance_info, &xr.instance ), "xrCreateInstance" ))
 		goto cleanup;
 	if( !GL_OpenXRCreateActions() )
 		goto cleanup;
-	GL_OpenXRSuggestInteractionProfiles();
+	GL_OpenXRSuggestInteractionProfiles( frame_controller );
 
 	system_info.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
 	if( !GL_OpenXRCheck( xrGetSystem( xr.instance, &system_info, &xr.system_id ), "xrGetSystem" ))

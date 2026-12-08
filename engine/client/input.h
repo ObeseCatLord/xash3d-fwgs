@@ -109,6 +109,10 @@ void OSK_Init( void );
 qboolean OSK_KeyEvent( int key, int down );
 void OSK_EnableTextInput( qboolean enable, qboolean force );
 void OSK_Draw( void );
+void OSK_VRSetVisible( qboolean visible );
+void Key_TextEvent( const char *text );
+void OSK_VRKey( int key );
+qboolean OSK_VRPointer( float x, float y, qboolean click );
 
 //
 // in_joy.c

@@ -2436,9 +2436,35 @@ static void Test_RunConHistory( void )
 	TASSERT_STR( input.buffer, testbackup );
 }
 
+static void Test_RunVRKeyboard( void )
+{
+	int previous_dest = cls.key_dest;
+	qboolean previous_utf8 = cls.accept_utf8;
+	cls.accept_utf8 = true;
+	cls.key_dest = key_message;
+	Con_ClearField( &con.chat );
+	TASSERT( !OSK_VRPointer( 0.16f, 0.69f, true ));
+	OSK_VRSetVisible( true );
+	TASSERT( !OSK_VRPointer( 0.10f, 0.69f, true ));
+	TASSERT( OSK_VRPointer( 0.16f, 0.69f, false ));
+	TASSERT_STR( con.chat.buffer, "" );
+	TASSERT( OSK_VRPointer( 0.16f, 0.69f, true )); /* q */
+	TASSERT( OSK_VRPointer( 0.16f, 0.85f, true )); /* Shift */
+	TASSERT( OSK_VRPointer( 0.16f, 0.69f, true )); /* Q */
+	TASSERT( OSK_VRPointer( 0.78f, 0.85f, true )); /* Space */
+	TASSERT_STR( con.chat.buffer, "qQ " );
+	TASSERT( OSK_VRPointer( 0.83f, 0.77f, true )); /* Backspace */
+	TASSERT_STR( con.chat.buffer, "qQ" );
+	OSK_VRSetVisible( false );
+	Con_ClearField( &con.chat );
+	cls.key_dest = previous_dest;
+	cls.accept_utf8 = previous_utf8;
+}
+
 void Test_RunCon( void )
 {
 	TRUN( Test_RunConHistory() );
+	TRUN( Test_RunVRKeyboard() );
 }
 
 #endif /* XASH_ENGINE_TESTS */

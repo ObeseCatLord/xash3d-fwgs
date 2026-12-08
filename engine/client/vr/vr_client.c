@@ -14,6 +14,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "keydefs.h"
 #include "vr_client.h"
 #include "vr_game.h"
+#include "external_keyboard.h"
 
 static CVAR_DEFINE_AUTO( vr_enable, "0", FCVAR_ARCHIVE, "enable desktop OpenXR rendering" );
 static CVAR_DEFINE_AUTO( vr_worldscale, "40", FCVAR_ARCHIVE, "game units per physical metre" );
@@ -83,6 +84,15 @@ static qboolean vr_weapon_latched;
 static qboolean vr_reload_pulse;
 static double vr_squeeze_time;
 static qboolean vr_ui_pressed;
+static qboolean vr_keyboard_visible;
+static qboolean vr_keyboard_external;
+static int vr_keyboard_dest;
+static qboolean vr_keyboard_chat;
+static qboolean vr_keyboard_trigger;
+static qboolean vr_keyboard_consumed;
+static qboolean vr_keyboard_stick_latched;
+static qboolean vr_voice_active;
+static qboolean vr_voice_blocked;
 static qboolean vr_ui_cursor_valid;
 static float vr_ui_cursor[2];
 static qboolean vr_weapon_in_backpack;
@@ -441,9 +451,69 @@ static void CL_VRCancelWeaponPointer( void )
 	vr_screen_button_since = 0.0;
 }
 
+static void CL_VRSetKeyboard( qboolean visible )
+{
+	if( visible == vr_keyboard_visible )
+		return;
+	vr_keyboard_visible = visible;
+	if( visible )
+	{
+		const char *provider = getenv( "LAMBDA1VR_KEYBOARD" );
+		vr_keyboard_dest = cls.key_dest;
+		vr_keyboard_external = vr_external_keyboard_open( provider,
+			cls.key_dest == key_menu || cls.key_dest == key_game );
+	}
+	else
+	{
+		vr_external_keyboard_close();
+		vr_keyboard_external = false;
+		vr_keyboard_chat = false;
+	}
+	OSK_VRSetVisible( visible && !vr_keyboard_external );
+}
+
+static void CL_VRPollKeyboard( void )
+{
+	char text[1024] = "";
+	VrExternalKeyboardResult result = vr_external_keyboard_poll( text, sizeof( text ));
+
+	if( !vr_keyboard_external || result == VR_EXTERNAL_PENDING )
+		return;
+	if( result == VR_EXTERNAL_FAILED && vr_keyboard_dest == cls.key_dest && CL_VRUIActive() )
+	{
+		vr_keyboard_external = false;
+		OSK_VRSetVisible( true );
+		return;
+	}
+	if( result == VR_EXTERNAL_ACCEPTED && vr_keyboard_dest == cls.key_dest && CL_VRUIActive() )
+	{
+		Key_TextEvent( text );
+		if( vr_keyboard_chat && cls.key_dest == key_message )
+			OSK_VRKey( K_ENTER );
+	}
+	else if( vr_keyboard_chat && cls.key_dest == key_message )
+		OSK_VRKey( K_ESCAPE );
+	CL_VRSetKeyboard( false );
+}
+
+static void CL_VRUpdateVoice( qboolean pressed, qboolean allowed )
+{
+	qboolean active;
+
+	vr_voice_blocked = pressed && ( vr_voice_blocked || !allowed );
+	active = pressed && !vr_voice_blocked;
+	if( active == vr_voice_active )
+		return;
+	vr_voice_active = active;
+	Cbuf_AddText( active ? "+voicerecord\n" : "-voicerecord\n" );
+}
+
 static void CL_VRResetInputState( qboolean release_menu )
 {
 	CL_VRResetUIPointer();
+	vr_keyboard_trigger = true;
+	vr_keyboard_consumed = false;
+	CL_VRUpdateVoice( true, false );
 	Cvar_SetValue( vr_comfort_moving.name, 0.0f );
 	if( release_menu )
 	{
@@ -690,7 +760,7 @@ void CL_VRDrawCinemaWorldFade( void )
 
 void CL_VRFrameBegin( void )
 {
-	qboolean old_menu, menu, paused;
+	qboolean old_menu, menu, paused, pressed, keyboard_chord;
 	uint32_t old_offhand_buttons, old_dominant_buttons;
 	int dominant, offhand, variant;
 
@@ -704,6 +774,8 @@ void CL_VRFrameBegin( void )
 
 	if( !ref.initialized || !ref.dllFuncs.R_VRFrameBegin )
 	{
+		CL_VRSetKeyboard( false );
+		CL_VRPollKeyboard();
 		CL_VRResetInputState( true );
 		CL_VRCinemaReset();
 		return;
@@ -724,6 +796,8 @@ void CL_VRFrameBegin( void )
 		vr_center_valid = false;
 		vr_previous_head_valid = false;
 		VectorClear( vr_head_delta );
+		CL_VRSetKeyboard( false );
+		CL_VRPollKeyboard();
 		CL_VRResetInputState( true );
 		CL_VRCinemaReset();
 		return;
@@ -749,6 +823,8 @@ void CL_VRFrameBegin( void )
 			Con_Printf( "VR: snd_mute_losefocus 0 (sound keeps playing when the desktop window loses focus)\n" );
 		}
 	}
+
+	CL_VRPollKeyboard();
 
 	if( FBitSet( vr_frame.flags, REF_VR_FRAME_HEAD_VALID ) &&
 		( !vr_center_valid || FBitSet( vr_frame.flags, REF_VR_FRAME_REFERENCE_CHANGED )))
@@ -808,29 +884,6 @@ void CL_VRFrameBegin( void )
 		return;
 	}
 
-	CL_VRUpdateUITrigger( vr_frame.hands[dominant].trigger, CL_VRUIActive() );
-	if( CL_VRUIActive() )
-	{
-		ref_vr_hand_t *pointer = &vr_frame.hands[dominant];
-		qboolean pressed = pointer->trigger >= 0.55f;
-
-		if( FBitSet( pointer->flags, REF_VR_HAND_UI_VALID ))
-		{
-			float dx = vr_ui_cursor_valid ? pointer->ui_cursor[0] - vr_ui_cursor[0] : 0.0f;
-			float dy = vr_ui_cursor_valid ? pointer->ui_cursor[1] - vr_ui_cursor[1] : 0.0f;
-			vr_ui_cursor[0] = pointer->ui_cursor[0];
-			vr_ui_cursor[1] = pointer->ui_cursor[1];
-			vr_ui_cursor_valid = true;
-			IN_TouchEvent( event_motion, 0, vr_ui_cursor[0], vr_ui_cursor[1], dx, dy );
-			if( pressed != vr_ui_pressed )
-				IN_TouchEvent( pressed ? event_down : event_up, 0,
-					vr_ui_cursor[0], vr_ui_cursor[1], 0.0f, 0.0f );
-			vr_ui_pressed = pressed;
-		}
-		else CL_VRResetUIPointer();
-	}
-	else CL_VRResetUIPointer();
-
 	old_menu = vr_menu_active;
 	menu = (( vr_frame.hands[0].buttons | vr_frame.hands[1].buttons ) & REF_VR_BUTTON_MENU ) != 0 ||
 		( FBitSet( vr_frame.hands[0].buttons, REF_VR_BUTTON_STICK ) &&
@@ -841,8 +894,84 @@ void CL_VRFrameBegin( void )
 	if( FBitSet( vr_frame.hands[0].buttons, REF_VR_BUTTON_STICK ) &&
 		FBitSet( vr_frame.hands[1].buttons, REF_VR_BUTTON_STICK ))
 		vr_offhand_stick_chord = true;
+	if( vr_keyboard_stick_latched && !FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ))
+	{
+		vr_keyboard_stick_latched = false;
+		vr_offhand_stick_chord = false;
+	}
+	keyboard_chord = !menu && !vr_keyboard_stick_latched && CL_VRHandSqueezePressed( &vr_frame.hands[offhand] ) &&
+		FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ) &&
+		!FBitSet( vr_previous_buttons[offhand], REF_VR_BUTTON_STICK );
+	if( keyboard_chord )
+	{
+		vr_keyboard_stick_latched = true;
+		vr_offhand_stick_since = 0.0;
+		vr_offhand_stick_last = 0.0;
+		if( vr_keyboard_visible )
+		{
+			if( vr_keyboard_chat && cls.key_dest == key_message )
+				OSK_VRKey( K_ESCAPE );
+			CL_VRSetKeyboard( false );
+		}
+		else
+		{
+			if( !CL_VRUIActive() && cls.state == ca_active )
+			{
+				Cmd_ExecuteString( "messagemode" );
+				vr_keyboard_chat = cls.key_dest == key_message;
+			}
+			CL_VRSetKeyboard( CL_VRUIActive() );
+		}
+	}
+
+	pressed = vr_frame.hands[dominant].trigger >= 0.55f;
+	CL_VRUpdateUITrigger( vr_frame.hands[dominant].trigger, CL_VRUIActive() );
+	if( !pressed )
+		vr_keyboard_consumed = false;
+	if( CL_VRUIActive() )
+	{
+		const ref_vr_hand_t *pointer = &vr_frame.hands[dominant];
+
+		if( FBitSet( pointer->flags, REF_VR_HAND_UI_VALID ))
+		{
+			qboolean click = pressed && !vr_keyboard_trigger && !vr_ui_pressed;
+			qboolean over_key = OSK_VRPointer( pointer->ui_cursor[0], pointer->ui_cursor[1], click );
+			if( click && over_key )
+				vr_keyboard_consumed = true;
+			if( vr_keyboard_consumed )
+				CL_VRResetUIPointer();
+			else if( !over_key || vr_ui_pressed )
+			{
+				float dx = vr_ui_cursor_valid ? pointer->ui_cursor[0] - vr_ui_cursor[0] : 0.0f;
+				float dy = vr_ui_cursor_valid ? pointer->ui_cursor[1] - vr_ui_cursor[1] : 0.0f;
+				vr_ui_cursor[0] = pointer->ui_cursor[0];
+				vr_ui_cursor[1] = pointer->ui_cursor[1];
+				vr_ui_cursor_valid = true;
+				IN_TouchEvent( event_motion, 0, vr_ui_cursor[0], vr_ui_cursor[1], dx, dy );
+				if( pressed != vr_ui_pressed )
+					IN_TouchEvent( pressed ? event_down : event_up, 0,
+						vr_ui_cursor[0], vr_ui_cursor[1], 0.0f, 0.0f );
+				vr_ui_pressed = pressed;
+			}
+		}
+		else
+		{
+			OSK_VRPointer( -1.0f, -1.0f, false );
+			CL_VRResetUIPointer();
+		}
+	}
+	else
+	{
+		CL_VRResetUIPointer();
+		CL_VRSetKeyboard( false );
+	}
+	vr_keyboard_trigger = pressed;
+	if( !CL_VRUIActive() )
+		CL_VRSetKeyboard( false );
 	if( menu != old_menu ) Key_Event( K_ESCAPE, menu );
 	vr_menu_active = menu;
+	CL_VRUpdateVoice( FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_VOICE ),
+		cls.state == ca_active && !CL_VRUIActive() && Cmd_Exists( "+voicerecord" ));
 	CL_VRSetScope( CL_VRScopeLensActive(), vr_control_scheme.value >= 10.0f ? REF_VR_HAND_LEFT : REF_VR_HAND_RIGHT );
 	if( Cvar_VariableValue( "vr_scope_magnifier" ) == 0.0f )
 		Cvar_SetValue( "vr_scope_magnifier", 1.0f );
@@ -862,7 +991,8 @@ void CL_VRFrameBegin( void )
 	{
 		qboolean use;
 
-		CL_VROneControllerInput( dominant, offhand, old_dominant_buttons, old_offhand_buttons );
+		CL_VROneControllerInput( dominant, offhand, old_dominant_buttons,
+			old_offhand_buttons | ( vr_keyboard_stick_latched ? REF_VR_BUTTON_STICK : 0 ));
 		use = CL_VRUseGesture( offhand ) && Cvar_VariableValue( "vr_weapon_stabilised" ) == 0.0f &&
 			Cmd_Exists( "+use2" );
 		if( use != vr_offhand_use_active )
@@ -879,7 +1009,7 @@ void CL_VRFrameBegin( void )
 	 * while unscoped, or scope smoothing while scoped (Lambda1VR used a single click for that). The
 	 * double click is decided on the second release; both are skipped if the dominant stick went
 	 * down during the click(s): the two sticks of the menu chord never go down in the same frame. */
-	if( FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ))
+	if( !vr_keyboard_stick_latched && FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ))
 	{
 		if( FBitSet( vr_frame.hands[dominant].buttons, REF_VR_BUTTON_STICK ))
 			vr_offhand_stick_chord = true;
@@ -1084,7 +1214,7 @@ void CL_VRFrameBegin( void )
 
 	{
 		qboolean click = FBitSet( vr_frame.hands[offhand].buttons, REF_VR_BUTTON_STICK ) &&
-			!vr_offhand_stick_chord;
+			!vr_offhand_stick_chord && !vr_keyboard_stick_latched;
 		qboolean use = ( click || CL_VRUseGesture( offhand )) &&
 			Cvar_VariableValue( "vr_weapon_stabilised" ) == 0.0f && Cmd_Exists( "+use2" );
 		if( use != vr_offhand_use_active )

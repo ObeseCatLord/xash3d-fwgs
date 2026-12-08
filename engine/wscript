@@ -136,6 +136,17 @@ def configure(conf):
 		else:
 			find_sdl(conf)
 
+		if conf.options.OPENXR and conf.env.XASH_SDL == 2 and conf.env.DEST_OS in ['linux', 'win32']:
+			if conf.check_cc(
+				fragment='''#ifdef _WIN32
+#define bool openvr_c_bool
+#endif
+#include <openvr/openvr_capi.h>
+int main(void) { return 0; }
+''',
+				mandatory=False, msg='Checking for the OpenVR keyboard API headers'):
+				conf.define('HAVE_OPENVR_KEYBOARD', 1)
+
 
 	if conf.options.STATIC:
 		conf.env.STATIC = True

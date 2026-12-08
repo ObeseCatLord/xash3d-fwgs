@@ -171,21 +171,7 @@ static void SDLash_KeyEvent( const SDL_KeyboardEvent *key )
 
 static void SDLash_TextEvent( const SDL_TextInputEvent *text )
 {
-	VGui_ReportTextInput( text->text );
-
-	for( const char *s = text->text; *s; s++ )
-	{
-		int ch = (byte)*s;
-
-		// convert to single byte encoding if game doesn't request UTF-8
-		if( !cls.accept_utf8 )
-			ch = Con_UtfProcessCharForce( ch );
-
-		if( !ch )
-			continue;
-
-		CL_CharEvent( ch );
-	}
+	Key_TextEvent( text->text );
 }
 
 static void SDLash_MouseEvent( const SDL_MouseButtonEvent *button )

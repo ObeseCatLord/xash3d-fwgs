@@ -290,6 +290,7 @@ typedef enum ref_vr_button_bits_e
 	REF_VR_BUTTON_SECONDARY = BIT( 1 ),
 	REF_VR_BUTTON_MENU      = BIT( 2 ),
 	REF_VR_BUTTON_STICK     = BIT( 3 ),
+	REF_VR_BUTTON_VOICE     = BIT( 4 ),
 } ref_vr_button_bits_t;
 
 typedef struct ref_vr_hand_s

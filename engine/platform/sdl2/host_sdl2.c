@@ -215,21 +215,7 @@ SDLash_InputEvent
 */
 static void SDLash_InputEvent( SDL_TextInputEvent input )
 {
-	VGui_ReportTextInput( input.text );
-
-	for( const char *text = input.text; *text; text++ )
-	{
-		int ch = (byte)*text;
-
-		// do not pass UTF-8 sequence into the engine, convert it here
-		if( !cls.accept_utf8 )
-			ch = Con_UtfProcessCharForce( ch );
-
-		if( !ch )
-			continue;
-
-		CL_CharEvent( ch );
-	}
+	Key_TextEvent( input.text );
 }
 
 static void SDLash_ActiveEvent( int gain )
